@@ -22,6 +22,11 @@ func main() {
 		os.Exit(2)
 	}
 
+	if name == "claude" && versionRequest(os.Args[1:]) {
+		fmt.Println(interactiveVersion + " (Claude Code)")
+		return
+	}
+
 	if name == "codex" && len(os.Args) > 1 && os.Args[1] == "app-server" {
 		if err := appServer(); err != nil {
 			fmt.Fprintln(os.Stderr, err)
@@ -42,6 +47,14 @@ func main() {
 	}
 	if sc.Outcome == "" {
 		sc.Outcome = "done"
+	}
+
+	if interactiveClaudeMode(name, os.Args[1:]) {
+		if err := interactiveClaude(sc); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
 	}
 
 	prompt, err := readPrompt(name)

@@ -26,6 +26,10 @@ type Scenario struct {
 	PerSessionWeekly float64 `toml:"per_session_weekly"`
 	Cost             float64 `toml:"cost"`
 	Outcome          string  `toml:"outcome"`
+	// Hold keeps an interactive session alive after its prompt: before-stop
+	// for a cut-off turn, after-stop for one whose turn already ended. It is
+	// how the tests exercise timeout and cancellation deterministically.
+	Hold string `toml:"hold"`
 }
 
 // Window is one usage window with an absolute reset instant.
