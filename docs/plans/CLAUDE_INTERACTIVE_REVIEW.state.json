@@ -19,6 +19,26 @@
         "reasoning": 17654,
         "cache_read": 1147008
       }
+    },
+    "1.2": {
+      "status": "landed",
+      "outcome": "done",
+      "date": "2026-11-26T20:17:25+01:00",
+      "agent": "opencode opencode-go/deepseek-v4.1-flash high",
+      "base": "df17fda4ba183ef4c1f0adb1f50cd406d21d3cc7",
+      "attempts": 1,
+      "handover": "# Findings: unit 1.2 — Collect isolated native lifecycle hooks\n\nReviewed: 86ad2a8b779c..1e676bce6382, 6 files. Steps: all done.\n\nNo findings. I checked hardest the collector's IPC lifecycle (token/session validation, duplicate suppression, concurrent collectors, Close with an open handler, durable log, and relay behaviour when the endpoint is gone) and verified the `Hook` field/event names against the installed Claude Code 2.1.287's own hook schemas; `go test ./...`, `go vet ./...`, `gofmt -l .` and the focused `-race` hook tests all pass.",
+      "session_id": "ses_de6be029fffemXZ8Lvilpr4L6R",
+      "cost_usd": 0.06708069600000001,
+      "harness": "opencode",
+      "elapsed_s": 562,
+      "session_s": 562,
+      "tokens": {
+        "input": 124240,
+        "output": 6113,
+        "reasoning": 57464,
+        "cache_read": 3432832
+      }
     }
   }
 }
