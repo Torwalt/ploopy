@@ -122,6 +122,30 @@
         "reasoning": 19078,
         "cache_read": 3096704
       }
+    },
+    "1.6": {
+      "status": "landed",
+      "outcome": "done",
+      "date": "2026-11-26T22:29:04+01:00",
+      "agent": "opencode opencode-go/deepseek-v4.1-flash high",
+      "base": "d1cb17a1759c639e30d6c0599e58f913e8a0efd4",
+      "commits": [
+        "2730830aaae26661a480bbb96226afeef4af85a9 Refuse a spending cap set through a managed drop-in status line"
+      ],
+      "attempts": 1,
+      "handover": "# Handover — 1.6 Refuse a cap when a managed drop-in sets the status line\n\n**What landed**: `managedStatusline` now also reads every `*.json` in the\n`managed-settings.d` directory beside the managed settings file (the\n`CLAUDE_CODE_MANAGED_SETTINGS_PATH` path, else the platform's\n`managed-settings.json`). Any command `statusLine` found there counts as\nmanaged, so a capped interactive `Start` fails before launch with the existing\nmanaged-status-line error, and an uncapped one records the managed note. A\nmissing drop-in directory is ignored; an unreadable one or an unreadable\ndrop-in follows the existing unreadable-settings path. The new test\n`TestInteractiveManagedDropInStatuslineRejectsACap` covers both the capped and\nuncapped cases and was shown to fail against `HEAD`'s `statusline.go`.\n\n**Landmark drift**: none of substance. `managedStatusline` and\n`managedStatuslinePaths` are still in `internal/harness/claude/statusline.go`\n(at `:208` and `:228`); `managedStatuslinePaths` now also returns an error.\n\n**Deviations from the work order**: none. The managed file is checked before\nthe drop-ins; since any command status line in either place is managed, the\norder does not change the outcome. `os.ReadDir` already returns names sorted,\nso drop-ins are read in name order without an explicit sort.\n\n**What the next session must know**: `managedStatuslinePaths` returns\n`([]string, error)` now; its only caller is `managedStatusline`. The drop-in\ndirectory is always `filepath.Dir(base)/managed-settings.d`, including when the\nbase comes from `CLAUDE_CODE_MANAGED_SETTINGS_PATH` — tests point that env var\ninto a temp dir and place the drop-ins beside it.\n\n**Open problems**: none known. `nix flake check` was not run; this unit's\nchecks did not require it. `go build -o /dev/null ./...`, `go vet ./...`,\n`gofmt -l .` (empty) and `go test ./...` are green.",
+      "session_id": "ses_de63e7b0cffe3czqlmBsaiXpvC",
+      "cost_usd": 0.010299743999999998,
+      "harness": "opencode",
+      "elapsed_s": 103,
+      "session_s": 79,
+      "test_s": 24,
+      "tokens": {
+        "input": 32948,
+        "output": 2950,
+        "reasoning": 3585,
+        "cache_read": 478848
+      }
     }
   }
 }
