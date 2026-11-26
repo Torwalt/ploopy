@@ -164,6 +164,12 @@ func validateInteractive(spec harness.Spec) error {
 			"--dangerously-skip-permissions", "--allow-dangerously-skip-permissions", "--settings":
 			return fmt.Errorf("claude: %s conflicts with the interactive session ploopy starts", arg)
 		}
+		// The CLI expands clusters such as -pc to -p -c and -r<id> to
+		// --resume <id>, so refusing the whole form is the only rule that
+		// cannot start print mode, resume, or create a worktree by accident.
+		if len(arg) > 2 && arg[0] == '-' && !strings.HasPrefix(arg, "--") {
+			return fmt.Errorf("claude: %s bundles short options or attaches a short value, which conflicts with the interactive session ploopy starts; pass separate short options or the long --name=value form", arg)
+		}
 	}
 	return nil
 }

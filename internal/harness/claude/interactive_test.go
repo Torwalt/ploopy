@@ -557,6 +557,11 @@ func TestInteractiveRejectsPrintAndConflictingFlags(t *testing.T) {
 		{"--fork-session"},
 		{"--permission-mode", "dontAsk"},
 		{"--background"},
+		{"-pc"},
+		{"-cp"},
+		{"-r0d3c4f5e-1234-5678-9abc-def012345678"},
+		{"-wname"},
+		{"-dapi"},
 	} {
 		dir, _ := fakeInteractiveClaude(t, "success")
 		spec := interactiveSpec(dir)
@@ -575,6 +580,19 @@ func TestInteractiveRejectsPrintAndConflictingFlags(t *testing.T) {
 	spec.SessionID = "not-a-uuid"
 	if _, _, err := runInteractive(t, spec); err == nil || !strings.Contains(err.Error(), "UUID") {
 		t.Fatalf("session ID error %v", err)
+	}
+}
+
+func TestInteractiveAcceptsSeparateShortAndLongOptions(t *testing.T) {
+	for _, extra := range [][]string{
+		{"-x"},
+		{"--name"},
+		{"--name=value"},
+		{"--verbose"},
+	} {
+		if err := validateInteractive(harness.Spec{Extra: extra}); err != nil {
+			t.Fatalf("extra %v: %v", extra, err)
+		}
 	}
 }
 
