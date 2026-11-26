@@ -23,6 +23,30 @@
         "reasoning": 15569,
         "cache_read": 1692160
       }
+    },
+    "1.2": {
+      "status": "landed",
+      "outcome": "done",
+      "date": "2026-11-26T22:16:51+01:00",
+      "agent": "opencode opencode-go/deepseek-v4.1-flash high",
+      "base": "4c2301ba07f7f6c99b3537eb564539bf066f3ab6",
+      "commits": [
+        "bc5530d40fbb83e4975112fbb587a359ea02e686 Release blocked PTY writes when the terminal closes"
+      ],
+      "attempts": 1,
+      "handover": "# Handover — 1.2 PTY Close releases a blocked Write\n\n**What landed**: commit `bc5530d`. `StartPTY` now replaces the blocking master\nreturned by `pty.StartWithSize` with a duplicate that is non-blocking and\nregistered on Go's runtime poller (`pollableMaster`, `pty.go:202`), so `Close`\ninterrupts a Read or Write parked in the kernel. `Resize` now applies\n`TIOCSWINSZ` through `SyscallConn` (`setWinsize`, `pty.go:182`) instead of\n`pty.Setsize`, because `Fd()` would put the master back into blocking mode.\n`Close`'s comment now says it releases either direction (`pty.go:295`).\n\n**Landmark drift**: none in the cited lines. `deliverPaste` is still at\n`internal/harness/claude/interactive.go:544`, `reap`'s `s.wg.Wait` at `:288`.\n\n**Deviations from the work order**: the unit asked for a test that sees the\nWrite return within a few seconds; the PTY test (`pty_test.go:316`) additionally\nrequires that the released Write return an error, not nil. On this kernel the\nold blocking master can, a few seconds after Close, let the whole 64 MiB write\n\"complete\" with nil (the closed terminal discards the rest), which both hides\nthe loss and violates Close's release contract. Pre-change the test fails on\nthat nil result; post-change it returns ErrClosed immediately. The interactive\ntest (`interactive_test.go:455`, fake scenario `no-read` at `:789`) uses a 64 MiB\nprompt because this host's PTY accepts several MiB before back-pressuring; both\ntests were checked to fail with `pty.go` reverted to HEAD.\n\n**What the next session must know**: `pollableMaster` calls `Fd()` (which makes\nthe description blocking), `Dup`s it, sets the duplicate non-blocking, wraps it\nwith `os.NewFile` and closes the original. `os.NewFile` only registers with the\npoller if the fd already has O_NONBLOCK, hence the explicit `SetNonblock`. Do not\ncall `Fd()` on `p.master` afterwards; that undoes the property. Any raw\ndescriptor work must go through `SyscallConn`, as `setWinsize` does. The new\ntests use real PTYs and are skipped on non-Linux/Darwin hosts, matching the\nexisting suite.\n\n**Open problems**: none. `go build -o /dev/null ./...`, `go vet ./...`, `gofmt -l .`\nand `go test ./...` are green. A cross-build of `internal/harness` for\n`GOOS=darwin GOARCH=arm64` also compiles; Darwin PTY behaviour was not run.",
+      "session_id": "ses_de64fb2f6ffeliQcGDNZItf64J",
+      "cost_usd": 0.054462984,
+      "harness": "opencode",
+      "elapsed_s": 499,
+      "session_s": 477,
+      "test_s": 22,
+      "tokens": {
+        "input": 100900,
+        "output": 13185,
+        "reasoning": 29497,
+        "cache_read": 4572928
+      }
     }
   }
 }
