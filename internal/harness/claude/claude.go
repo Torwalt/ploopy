@@ -183,25 +183,50 @@ func (in *input) close() {
 
 // hookSettings asks Claude Code to run ploopy itself as a PreToolUse hook, so
 // a refused git command is refused by inspection rather than by matching the
-// string it was written as.
-func hookSettings() string {
+// string it was written as. A collector adds the lifecycle forwards in the same
+// additive `--settings` document, so repository hooks still load and run.
+func hookSettings(collectors ...*HookCollector) string {
+	var collector *HookCollector
+	if len(collectors) > 0 {
+		collector = collectors[0]
+	}
 	self, err := os.Executable()
 	if err != nil {
 		return ""
 	}
-	settings := map[string]any{
-		"hooks": map[string]any{
-			"PreToolUse": []any{map[string]any{
-				"matcher": "Bash",
-				"hooks":   []any{map[string]any{"type": "command", "command": self + " guard"}},
-			}},
-		},
+	hooks := map[string]any{
+		"PreToolUse": []any{map[string]any{
+			"matcher": "Bash",
+			"hooks":   []any{map[string]any{"type": "command", "command": shellCommand(self, "guard")}},
+		}},
 	}
-	encoded, err := json.Marshal(settings)
+	if collector != nil {
+		command := shellCommand(self, "hook")
+		for _, event := range lifecycleHooks {
+			hooks[event] = []any{map[string]any{
+				"hooks": []any{map[string]any{"type": "command", "command": command, "timeout": 10}},
+			}}
+		}
+	}
+	encoded, err := json.Marshal(map[string]any{"hooks": hooks})
 	if err != nil {
 		return ""
 	}
 	return string(encoded)
+}
+
+// shellCommand quotes every argument for the shell Claude Code runs a hook
+// command with. A path with a space or quote must still name one executable.
+func shellCommand(self string, args ...string) string {
+	quoted := []string{shellQuote(self)}
+	for _, arg := range args {
+		quoted = append(quoted, shellQuote(arg))
+	}
+	return strings.Join(quoted, " ")
+}
+
+func shellQuote(text string) string {
+	return "'" + strings.ReplaceAll(text, "'", `'\''`) + "'"
 }
 
 type session struct {

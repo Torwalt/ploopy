@@ -40,8 +40,13 @@ type env struct {
 
 func main() {
 	argv, extra := splitExtra(os.Args[1:])
-	if len(argv) > 0 && argv[0] == "guard" {
-		os.Exit(runGuard())
+	if len(argv) > 0 {
+		switch argv[0] {
+		case "guard":
+			os.Exit(runGuard())
+		case "hook":
+			os.Exit(runHook())
+		}
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
@@ -178,6 +183,7 @@ func newRoot(e *env) *cobra.Command {
 		newSkills(e),
 		newPoweroff(),
 		guardCommand(),
+		hookCommand(),
 	)
 	return root
 }
