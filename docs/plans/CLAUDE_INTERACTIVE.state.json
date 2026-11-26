@@ -226,6 +226,30 @@
         "reasoning": 32875,
         "cache_read": 9538048
       }
+    },
+    "4.2": {
+      "status": "landed",
+      "outcome": "done",
+      "date": "2026-11-26T20:02:14+01:00",
+      "agent": "opencode opencode-go/deepseek-v4.1-flash high",
+      "base": "a79ca8a8a34d2bb40111858f712ab41b6e0d24d3",
+      "commits": [
+        "35b1076166b17b880c8a2461ed50b48a3e41db56 Document the interactive Claude transport"
+      ],
+      "attempts": 1,
+      "handover": "# Unit 4.2 handover\n\n## What landed\n\n- `35b1076 Document the interactive Claude transport`\n  - `README.md` documents the startup selection (`--claude-interactive`,\n    explicit `=false`, `[agents.claude] interactive`, `t transport`), scope\n    across every Claude role, PTY support on Linux/Darwin, Claude Code 2.1.287\n    as tested minimum with version/hook checks, startup diagnostics, prompt\n    delivery, cap telemetry and overshoot, print-only cache warming, log files\n    and transport-tagged report/history/replay, plus a manual comparison recipe.\n  - `skills/ploopy/SKILL.md` gained the transport section and the print-only\n    qualification on `cache`; the detached-run instructions now mention the\n    transport flag and keeping print unless the author asks otherwise.\n  - `dev/sandbox/main.go` prints the documented interactive toy command.\n\n## Landmark drift\n\nNone. `README.md`, `skills/ploopy/SKILL.md` and `dev/sandbox` are where the\nwork order placed them. `flake.nix` needed no change; its vendor hash already\ncovers the PTY dependency.\n\n## Deviations from the work order\n\n- Did not edit `skills/plan-unit/SKILL.md` or `skills/land-repair/SKILL.md`.\n  Their session contracts are unchanged: the work order, handover format,\n  git limits and completion markers are the same in either transport. The\n  command/session contract that did change is ploopy's, so only its skill moved.\n- Added the sandbox hint line to `dev/sandbox` and used the README \"Try it\"\n  section for the fake interactive path, rather than creating a new document.\n- Comparison instructions are one README bullet: same model/effort/tasks on a\n  quiet account, five-hour and weekly windows read separately, no promised\n  multiplier.\n\n## What the next session must know\n\n- The documented sandbox command was run by hand in a throwaway sandbox:\n  `ploopy run --plan TOY --agent claude --effort high --units 1\n  --claude-interactive` landed unit 1.1 and the run description said\n  `claude interactive`.\n- Its logs matched the README: `1.1-0.log`, `1.1-0.hooks.jsonl`,\n  `1.1-0.hooks.status.jsonl`, `1.1-0.prompt`, and the stats record carried\n  `\"transport\":\"interactive\"`.\n- `ploopy run --help`, `review --help` and `land --help` all list\n  `--claude-interactive`; help text and README agree.\n- Final checks were green: build, vet, gofmt, `go test ./...` and\n  `nix flake check` (x86_64-linux). Nix omitted the other advertised systems.\n- The plan and `.state.json` were left untouched for the loop/landing.\n\n## Open problems\n\n- No live Claude subscription session was used, as required. Version/hook\n  diagnostics, trust/auth dialogs and statusline telemetry are documented from\n  the adapter and fake-agent tests, not a paid run.\n- `nix flake check` covers only x86_64-linux here; Darwin PTY behavior remains\n  untested on this host.\n- The manual comparison is instructions only; no measurement was made or\n  promised.",
+      "session_id": "ses_de6c74af7ffeLun1wNzBQrVdr2",
+      "cost_usd": 0.039401610000000004,
+      "harness": "opencode",
+      "elapsed_s": 260,
+      "session_s": 233,
+      "test_s": 27,
+      "tokens": {
+        "input": 125903,
+        "output": 8405,
+        "reasoning": 8851,
+        "cache_read": 3387520
+      }
     }
   }
 }
