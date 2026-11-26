@@ -175,6 +175,31 @@ func askAgent(e *env, title, budgetTitle string, t *review.Triage, given map[str
 	return nil
 }
 
+// askTransport offers the transport on its own, for when the repair already
+// runs as Claude and only its transport may change. A flag locks it away.
+func askTransport(t *transportSetting) error {
+	if t == nil || t.locked != "" {
+		return nil
+	}
+	value := t.value
+	err := ui.Form("How should Claude run?", []ui.Field{
+		{Title: transportTitle(t), Value: &value, Choices: func() []ui.Choice { return transportChoices }},
+	})
+	if err == nil {
+		t.value = value
+	}
+	return err
+}
+
+// transportTitle says where an editable transport was prefilled from.
+func transportTitle(t *transportSetting) string {
+	title := "Claude transport"
+	if t.source != "" {
+		title += " · " + t.source
+	}
+	return title
+}
+
 // triageModels offers a harness's models with the strongest first, since a
 // triage is worth it.
 func triageModels(e *env, agent string) []string {

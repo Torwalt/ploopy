@@ -39,6 +39,7 @@ func landCommandFor(t *testing.T, args ...string) (*cobra.Command, *landFlags) {
 	flags.StringVar(&f.model, "model", "", "")
 	flags.StringVar(&f.effort, "effort", "", "")
 	flags.Float64Var(&f.budget, "budget", 0, "")
+	addClaudeInteractiveFlag(cmd, &f.interactive)
 	if err := cmd.ParseFlags(args); err != nil {
 		t.Fatal(err)
 	}

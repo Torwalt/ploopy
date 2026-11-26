@@ -376,10 +376,14 @@ func runOnce(ctx context.Context, cmd *cobra.Command, e *env, f *runFlags, chose
 		return nil, err
 	}
 
-	report.Say("%s with %s%s at %s effort%s%s%s%s", p.Path, pick.agent.Harness.Name(),
+	transport := transportSuffix(pick)
+	if transport == "" && lendingUsesClaude(opts.Lending) {
+		transport = ", claude " + transportName(pick.interactive)
+	}
+	report.Say("%s with %s%s at %s effort%s%s%s%s%s", p.Path, pick.agent.Harness.Name(),
 		modelSuffix(pick.agent.Model), pick.agent.Effort, secondarySuffix(pick.secondary),
 		peakSuffix(pick), pushSuffix(pick.push),
-		followUpSuffix(pick.followUp, p, limited))
+		followUpSuffix(pick.followUp, p, limited), transport)
 	if fallback := harness.FallbackModel(pick.agent.Harness, pick.agent.Model); fallback != "" {
 		report.Say("on a usage limit, %s continues with %s before waiting or switching harness", pick.agent.Model, fallback)
 	}
@@ -622,6 +626,35 @@ func pushSuffix(push bool) string {
 		return ""
 	}
 	return ", pushed at the end"
+}
+
+// transportSuffix names the transport the run's Claude sessions use. It says
+// nothing about what that transport is expected to save.
+func transportSuffix(c chosenRun) string {
+	if !chosenUsesClaude(c) {
+		return ""
+	}
+	return ", claude " + transportName(c.interactive)
+}
+
+func chosenUsesClaude(c chosenRun) bool {
+	return c.agent.Harness != nil && c.agent.Harness.Name() == "claude" ||
+		c.secondary != nil && c.secondary.Harness.Name() == "claude" ||
+		c.rescue != nil && c.rescue.Harness.Name() == "claude"
+}
+
+// lendingUsesClaude reports whether a lent Claude subscription may take a
+// session during the run.
+func lendingUsesClaude(l *loop.Lending) bool {
+	if l == nil {
+		return false
+	}
+	for _, lease := range l.Leases {
+		if lease.Harness != nil && lease.Harness.Name() == "claude" {
+			return true
+		}
+	}
+	return false
 }
 
 // followUpSuffix says which plan a run with follow-up goes on to, if any.

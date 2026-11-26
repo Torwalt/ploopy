@@ -49,6 +49,7 @@ type settingsBoard struct {
 	push         string
 	stop         string
 	followUp     string
+	transport    string
 	lastAgent    string
 	lastRescue   string
 	board        *ui.Board
@@ -122,6 +123,7 @@ func newSettingsBoard(ctx context.Context, e *env, p *plan.Plan, g given, s *run
 		ctx: ctx, env: e, plan: p, branch: branch, open: open, root: e.root, given: g, s: s,
 		secondary: encodeAgent(s.Secondary), spend: spendLabel(s.SpendAll), push: yesNo(s.Push),
 		followUp: yesNo(s.FollowUp), lastAgent: s.Harness, canPush: repo.New(e.root, nil).CanPush(ctx, branch) == nil,
+		transport: transportName(claudeInteractive(e.harnesses)),
 	}
 	sb.rescue, sb.rescueModel, sb.rescueEffort = agentFields(s.Rescue)
 	sb.lastRescue = sb.rescue
@@ -183,7 +185,8 @@ func newAdjustBoard(ctx context.Context, e *env, live control.Live) *settingsBoa
 		adjust: true, given: g, s: &s,
 		secondary: encodeAgent(wanted.SecondaryAgent()), spend: spendLabel(s.SpendAll),
 		push: yesNo(s.Push), stop: yesNo(wanted.Stops()), followUp: yesNo(s.FollowUp), lastAgent: s.Harness,
-		canPush: repo.New(live.Root, nil).CanPush(ctx, live.Branch) == nil,
+		canPush:   repo.New(live.Root, nil).CanPush(ctx, live.Branch) == nil,
+		transport: transportName(claudeInteractive(e.harnesses)),
 	}
 	sb.rescue, sb.rescueModel, sb.rescueEffort = agentFields(wanted.RescueAgent())
 	sb.lastRescue = sb.rescue
@@ -310,6 +313,19 @@ func (sb *settingsBoard) normalizeRescue() {
 		sb.rescueEffort = preferredEffort(h)
 	}
 	sb.lastRescue = sb.rescue
+}
+
+// showsTransport reports whether Claude can take a role in this invocation.
+// Claude is a harness every role can choose, so the startup transport is
+// offered before a role selects it; a later role change keeps the choice.
+func (sb *settingsBoard) showsTransport() bool {
+	return sb.env.harnesses.Get("claude") != nil
+}
+
+// applyTransportChoice puts the board's transport on the one Claude adapter
+// every role shares, before settings are resolved.
+func (sb *settingsBoard) applyTransportChoice() {
+	setClaudeInteractive(sb.env.harnesses, sb.transport == transportInteractive)
 }
 
 func (sb *settingsBoard) columns() []ui.Column {
@@ -475,6 +491,11 @@ func (sb *settingsBoard) runColumn() ui.Column {
 			return spendChoices
 		}, Locked: sb.given.why("spendAll"), Source: sb.given.source("spendAll", sb.spend)},
 	}
+	if !sb.adjust && sb.showsTransport() {
+		fields = append(fields, ui.BoardField{Key: 't', Label: "transport", Value: &sb.transport,
+			Choices: func() []ui.Choice { return transportChoices },
+			Locked:  sb.given.why("interactive"), Source: sb.given.source("interactive", sb.transport)})
+	}
 	if sb.canPush {
 		fields = append(fields, ui.BoardField{Key: 'p', Label: "push", Value: &sb.push,
 			Choices: func() []ui.Choice { return yesNoChoices(true) }, Locked: sb.given.why("push"), Source: sb.given.source("push", sb.push)})
@@ -604,6 +625,7 @@ func (sb *settingsBoard) read() {
 	sb.s.SpendAll = sb.spend == "all"
 	sb.s.Push = sb.push == "yes"
 	sb.s.FollowUp = sb.followUp == "yes"
+	sb.applyTransportChoice()
 }
 
 // adjustChange is everything the adjust board shows, as a change. Every field

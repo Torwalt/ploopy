@@ -252,6 +252,14 @@ func claudeInteractive(harnesses harness.Set) bool {
 	return ok && c.Interactive
 }
 
+// setClaudeInteractive puts the invocation's transport on the one Claude
+// adapter every role shares.
+func setClaudeInteractive(harnesses harness.Set, value bool) {
+	if c, ok := harnesses.Get("claude").(*claude.Harness); ok {
+		c.Interactive = value
+	}
+}
+
 func validateChoices(harnesses harness.Set) error {
 	for _, h := range harnesses {
 		for _, effort := range harness.EffortChoices(h) {

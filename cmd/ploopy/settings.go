@@ -20,6 +20,54 @@ import (
 	"github.com/Torwalt/ploopy/internal/ui"
 )
 
+// The transports Claude can use. Print is the default; interactive is a
+// genuine terminal session chosen when the invocation starts.
+const (
+	transportPrint       = "print"
+	transportInteractive = "interactive"
+)
+
+var transportChoices = []ui.Choice{
+	{Label: "print", Value: transportPrint},
+	{Label: "interactive", Value: transportInteractive},
+}
+
+func transportName(interactive bool) string {
+	if interactive {
+		return transportInteractive
+	}
+	return transportPrint
+}
+
+// transportSetting is the startup transport and where it came from: a flag
+// locks it, a file value prefills it, and print is the default.
+type transportSetting struct {
+	value  string
+	locked string
+	source string
+}
+
+// resolveTransportSetting settles Claude's transport for an invocation. A flag
+// wins over the repository's [agents.claude] interactive, which wins over print.
+func resolveTransportSetting(cmd *cobra.Command, e *env) transportSetting {
+	t := transportSetting{value: transportName(claudeInteractive(e.harnesses))}
+	flag := cmd.Flags().Lookup(claudeInteractiveFlag)
+	if flag != nil && flag.Changed {
+		if value, err := cmd.Flags().GetBool(claudeInteractiveFlag); err == nil {
+			t.value = transportName(value)
+			setClaudeInteractive(e.harnesses, value)
+		}
+		t.locked = "from a flag"
+		return t
+	}
+	if own := e.cfg.Agents["claude"].Interactive; own != nil {
+		t.value = transportName(*own)
+		t.source = "from .ploopy.toml"
+		setClaudeInteractive(e.harnesses, *own)
+	}
+	return t
+}
+
 // runSettings is what a run starts with beyond the plan and where it runs.
 // The last run's are remembered, so the next can start the same way.
 type runSettings struct {
@@ -325,6 +373,11 @@ func givenSettings(cmd *cobra.Command, e *env, p *plan.Plan, f *runFlags) (runSe
 			return s, g, fmt.Errorf("[run] effort for %s must be one of %s, not %s",
 				h.Name(), strings.Join(h.Efforts(), ", "), s.Effort)
 		}
+	}
+	if t := resolveTransportSetting(cmd, e); t.locked != "" {
+		g.from("interactive", t.locked)
+	} else if t.source != "" {
+		g.fromFile("interactive", t.value)
 	}
 	return s, g, nil
 }

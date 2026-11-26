@@ -583,6 +583,7 @@ func chooseLander(ctx context.Context, cmd *cobra.Command, e *env, f *landFlags)
 	}
 
 	all := given["agent"] && given["model"] && given["effort"] && given["budget"]
+	transport := resolveTransportSetting(cmd, e)
 	if ui.Interactive() && !all {
 		picked, err := ui.Pick("Who repairs a conflict or a failing check, if there is one?", "agent", []ui.Choice{
 			{Label: "like last time: " + t.Label(), Value: "keep"},
@@ -596,7 +597,13 @@ func chooseLander(ctx context.Context, cmd *cobra.Command, e *env, f *landFlags)
 				return nil, err
 			}
 		}
+		if t.Agent == "claude" {
+			if err := askTransport(&transport); err != nil {
+				return nil, err
+			}
+		}
 	}
+	setClaudeInteractive(e.harnesses, transport.value == transportInteractive)
 
 	h := e.harnesses.Get(t.Agent)
 	if h == nil {
