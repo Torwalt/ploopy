@@ -178,6 +178,30 @@
         "reasoning": 33871,
         "cache_read": 9319424
       }
+    },
+    "3.3": {
+      "status": "landed",
+      "outcome": "done",
+      "date": "2026-11-26T19:47:00+01:00",
+      "agent": "opencode opencode-go/deepseek-v4.1-flash high",
+      "base": "9ec6d19df30b823ed9c4a566a7f29bc39eed081c",
+      "commits": [
+        "50f3c7c5a4a64385a9dfa4e0b1eef1811d965356 Record the Claude session transport in stats and history"
+      ],
+      "attempts": 1,
+      "handover": "# Unit 3.3 handover\n\n## What landed\n\n- `50f3c7c Record the Claude session transport in stats and history`\n  - `harness.Outcome` gained an omitted-when-empty `transport`, with\n    `TransportPrint` / `TransportInteractive` names set by Claude's print and\n    interactive adapters.\n  - `stats.Record` and `history.Record` carry the same generic field; loop\n    accounting copies it for ordinary sessions and every auxiliary role\n    (rescue, triage, lending, repair) because all go through `accountSession`.\n    Eval import and interruption/limit/replay records preserve it.\n  - `stats.Report` annotates each agent line with the transports its sessions\n    used. `ploopy history` does the same beside each estimate. `ploopy replay`\n    prints `transport \u003cmode\u003e` after the agent, read from the unit's stats log.\n  - Tests cover both Claude adapters, stats/history round-trips including old\n    records and a harness with no field, report and history display, replay,\n    and transport retention through limit, interruption and rescue outcomes.\n\n## Landmark drift\n\n- No named landmark moved. New helpers: `stats.TransportSummary`,\n  `cmd/ploopy.transportsFor`, `cmd/ploopy.unitTransport`.\n- `Outcome` is persisted inside `sessionRecord`; its new field uses the\n  `transport` JSON name and is omitted when empty. The frozen state file is\n  untouched.\n\n## Deviations from the work order\n\n- Replay gets its transport from the checkout's stats log rather than\n  `state.Entry`, because the state format is frozen this pass. With no checkout\n  (branch read only through git) or no stats log, replay shows no transport.\n- Display is an annotation on existing agent/session lines, not a new grouping.\n  The history annotation counts all durable sessions of that agent, including\n  rescue sessions, while its estimate keeps the existing policy of ignoring\n  them.\n- No README or skill update: stage 4.2 owns documenting the transport metadata.\n\n## What the next session must know\n\n- State still has no transport. Do not add it for display without deciding the\n  frozen-format question; use stats/history for durable reads.\n- The loop learns nothing adapter-specific: it only copies\n  `Outcome.Transport`. Fake harness tests must set `Outcome.Transport`\n  explicitly when checking records.\n- `TransportSummary` renders a lone transport as `(interactive)`, mixed ones as\n  `(print 1, interactive 1)`, and nothing when no record carries a transport.\n- `go build -o /dev/null ./...`, `go vet ./...`, `test -z \"$(gofmt -l .)\"`,\n  `go test ./...` and `nix flake check` all passed before the commit.\n\n## Open problems\n\n- Replay cannot name the transport for a plan whose checkout or stats log is\n  gone; history has the field, but its records carry no session ID to match\n  the state entry exactly.\n- The history annotation is per agent across all records, not scoped to the\n  units drawn into that particular estimate.\n- No live interactive Claude run was made; the adapter trust/env concerns from\n  earlier units remain.",
+      "session_id": "ses_de6d85cb3ffewyV88F67i3jR8T",
+      "cost_usd": 0.06899510399999999,
+      "harness": "opencode",
+      "elapsed_s": 464,
+      "session_s": 439,
+      "test_s": 25,
+      "tokens": {
+        "input": 169756,
+        "output": 13468,
+        "reasoning": 18073,
+        "cache_read": 8202368
+      }
     }
   }
 }
