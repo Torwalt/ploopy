@@ -34,6 +34,30 @@
           "date": "2026-11-26T18:00:50+01:00"
         }
       ]
+    },
+    "1.2": {
+      "status": "landed",
+      "outcome": "done",
+      "date": "2026-11-26T18:38:47+01:00",
+      "agent": "opencode opencode-go/deepseek-v4.1-flash high",
+      "base": "86ad2a8b779c95002e752253861a615e90916a15",
+      "commits": [
+        "1e676bce63820554a27b0d226d94b6836544a6ed Collect native Claude lifecycle hooks over private IPC"
+      ],
+      "attempts": 1,
+      "handover": "# Unit 1.2 handover\n\n## What landed\n\n- `internal/harness/claude/hooks.go`: `HookCollector` owns a private\n  `ploopy-hook-*` directory (0700) and Unix socket created before the child.\n  It validates a per-session token and `session_id`, deduplicates exact raw\n  payloads, keeps accepted events in memory, optionally writes a durable JSONL\n  log, and exposes `Next(ctx)`, `Accepted`, `Notes`, `Env` and idempotent\n  `Close`. Active idle readers are released on shutdown.\n- `ForwardHook` is the relay used by the binary; `CheckHookSupport` runs only\n  `claude --version` and diagnoses a CLI older than the pinned\n  `TestedClaudeVersion`/`MinClaudeVersion` (2.1.287).\n- `hookSettings` now merges the existing PreToolUse guard with lifecycle\n  forwards for SessionStart, UserPromptSubmit, Stop, StopFailure and SessionEnd.\n  Print mode still calls it without a collector and is unchanged.\n- Hidden `ploopy hook` subcommand, early-dispatched like `guard`; it reads\n  `PLOOPY_HOOK_ENDPOINT` and `PLOOPY_HOOK_TOKEN` from the inherited environment\n  and exits 0 even when the collector is gone.\n- Fixture tests cover guard+lifecycle settings, concurrent sessions, cross\n  session/token input, malformed events, exact-duplicate suppression, durable\n  logs, endpoint shutdown with an idle reader, Stop before transcript flush,\n  StopFailure/SessionEnd separation, version diagnostics and shell quoting.\n- `flake.nix` vendor hash refreshed for the unit 1.1 `creack/pty` dependency;\n  `nix flake check` failed on the stale hash before this.\n\n## Landmark drift\n\n- `hookSettings` gained a variadic `collectors ...*HookCollector` argument;\n  `Harness.Start` still calls `hookSettings()` and keeps print behavior.\n- New files are `cmd/ploopy/hook.go`, `internal/harness/claude/hooks.go` and\n  `hooks_test.go`. `main` early-dispatches both `guard` and `hook`.\n\n## Deviations from the work order\n\n- Endpoint and token travel in inherited environment variables rather than hook\n  command arguments, avoiding argument-size and shell-quoting concerns. The\n  event still carries and is checked against `session_id`.\n- Deduplication uses exact raw-JSON identity, so a retried hook is collapsed\n  while a later Stop with a different `prompt_id` is retained.\n- The executable path in guard and hook commands is now POSIX single-quoted;\n  the old guard interpolation broke on paths with spaces or quotes.\n- This unit only collects; no interactive adapter is wired yet.\n\n## What the next session must know\n\n- Unit 1.3 should consume `HookCollector.Next(ctx)` (one consumer) or\n  `Accepted()`, and take `TranscriptPath` from SessionStart hook data rather\n  than recreating Claude's cwd encoding.\n- To use the collector: construct it with the session UUID and an optional\n  durable log path, pass `collector.Env()` to the PTY child environment, pass\n  `hookSettings(collector)` as `--settings`, then `Close` after the child exits.\n- `CheckHookSupport(ctx)` is the preflight; it never submits inference.\n- The relay relies on Claude passing its environment to hook commands. If env\n  is ever scrubbed, hooks drop silently; the absence of SessionStart is the\n  observable signal.\n- Fields pinned from 2.1.287: common `session_id`, `transcript_path`, `cwd`,\n  `prompt_id`, `permission_mode`; Stop adds `stop_hook_active`,\n  `last_assistant_message`, `background_tasks`, `session_crons`; StopFailure\n  adds `error`, `error_details`, `last_assistant_message`; SessionStart\n  `source`; UserPromptSubmit `prompt`; SessionEnd `reason`.\n- Background task/cron metadata is parsed raw; the outstanding-work policy\n  belongs to the full-session unit (2.1).\n- `nix flake check` only builds `cmd/ploopy`, so neither PTY nor these Go tests\n  run inside Nix. `go test ./...` is the real test run; the focused race run\n  `go test -race ./internal/harness/claude/...` also passes.\n\n## Open problems\n\n- None known. PTY integration, transcript decoding, statusline budget telemetry,\n  flag/config selection and transport metadata remain for later units.",
+      "session_id": "ses_de71a67c0ffe33sbKsg6lnWdlM",
+      "cost_usd": 0.075122838,
+      "harness": "opencode",
+      "elapsed_s": 699,
+      "session_s": 679,
+      "test_s": 20,
+      "tokens": {
+        "input": 165381,
+        "output": 17546,
+        "reasoning": 30309,
+        "cache_read": 7200896
+      }
     }
   }
 }
