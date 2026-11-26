@@ -139,6 +139,26 @@
         "reasoning": 77389,
         "cache_read": 12126336
       }
+    },
+    "1.8": {
+      "status": "landed",
+      "outcome": "done",
+      "date": "2026-11-26T21:32:00+01:00",
+      "agent": "opencode opencode-go/deepseek-v4.1-flash high",
+      "base": "ea4e3f7acdc0555b55584e31645452137a1fff04",
+      "attempts": 1,
+      "handover": "# Findings: unit 3.3 — Record the transport without changing judgement\n\nReviewed: 9ec6d19df30b..50f3c7c5a4a6, 15 files. Steps: all done.\n\n## F1 — The history test's \"another harness is not annotated\" assertion can never fire\n\n- Class: slip\n- Confidence: high\n- Where: `cmd/ploopy/transport_record_test.go:47`\n- Situation: the opencode record has no transport, so the history reader should\n  leave its estimate line unannotated. The test tries to prove that with\n  `strings.Contains(out, \"opencode deepseek/deepseek-flash high  (\")`.\n- Happens: an agent line is `fmt.Sprintf(\"%-40s %s\", est.Agent, est.Describe())`\n  and any annotation is appended only after `Describe()`\n  (`cmd/ploopy/history.go:61-64`). For this 37-character agent name the line has\n  four spaces and then the estimate text (`no estimate yet: ...`), never\n  `\"high  (\"`. The assertion is dead: even if `transportsFor`'s `r.Transport != \"\"`\n  guard were removed and a transportless agent were annotated, this test would\n  still pass.\n- Should: assert the actual annotated shape (e.g. compare the full line, or\n  check that the line ends where the estimate ends / contains no trailing\n  `  (` in the estimate's suffix). The unit's *Done when* asks report/history\n  tests to cover \"another harness with no field\"; the history half of that is\n  currently unproven. The stats report test\n  (`internal/stats/report_test.go:262`) does check its equivalent correctly.\n- Test: this is the test; it would need to be rewritten to fail on a wrong\n  annotation. Today no history test fails if a no-transport agent is annotated.\n\nRequired: optional. The production code is correct (`transportsFor` skips empty\ntransports) and the report test covers the same behaviour for `ploopy report`;\nthis is a broken assertion in otherwise-passing coverage, not a runtime defect.\n\n## F2 — Importing stats into history has no test for the newly copied transport\n\n- Class: slip\n- Confidence: high\n- Where: `cmd/ploopy/history.go:137` (`Transport: rec.Transport` in\n  `importHistory`), with the import tests at `cmd/ploopy/night_test.go:16-26`\n  and `:68-77`\n- Situation: `ploopy history --import` rebuilds the repository history from each\n  checkout's `stats.jsonl`. A session record now carries a transport that must\n  survive that conversion.\n- Happens: both import tests append stats records with no `Transport`\n  (`night_test.go:21-24`, `:75`), so removing `Transport: rec.Transport` from\n  the history record leaves the whole suite green. Imported history would\n  silently lose the transport for repositories whose only durable source is the\n  stats log — precisely the case the unit calls out (\"Eval import ... preserve\n  it\", handover).\n- Should: one import fixture should set `Transport: harness.TransportPrint` (or\n  interactive) on a stats session and assert the imported `history.Record`\n  keeps it, and that the other-harness record stays empty.\n- Test: none exists; no existing test fails when the copy is dropped.\n\nRequired: optional. The copy is present and correct; this is a coverage hole on\none changed line, not a current behavioural defect.\n\n## What else was checked\n\nRead the full diff and the code it depends on: `harness.Outcome` marshaling into\nthe loop's progress file (additive, `omitempty`), `state.Entry`/`state.Rescue`\n(no `Outcome`, so the frozen state file is untouched), Claude's print\nconstructor and interactive `finish()` (both set the transport on every returned\noutcome), `accountSession` (ordinary, exhaustion, limit, transient, interrupted\nand rescue all copy `outcome.Transport`), and the report/history/replay readers\n(transport shown beside the agent/estimate/session; empty transports leave old\nlines unchanged).\n\nThe handover's disclosed limitations were confirmed rather than counted as\nfindings: replay reads transport from the checkout's stats log and shows nothing\nwhen it is gone; the history annotation counts all durable sessions of an agent\n(including rescue) while its estimate keeps ignoring rescue sessions; state\nstill has no transport. None of these is required by the work order, which only\nasks for display where sessions are already identified and leaves scoping and\nfrozen-format decisions to later work.\n\nChecks run: `go build -o /dev/null ./...`, `go vet ./...`, `gofmt -l .` (empty),\n`go test -count=1 ./internal/stats ./internal/history ./internal/harness/claude\n./internal/loop ./cmd/ploopy`, and the full `go test ./...` — all pass.\n`git status --short` is clean.",
+      "session_id": "ses_de676060cffepxrs6cIojENBtR",
+      "cost_usd": 0.04624172999999998,
+      "harness": "opencode",
+      "elapsed_s": 319,
+      "session_s": 319,
+      "tokens": {
+        "input": 113067,
+        "output": 6004,
+        "reasoning": 28274,
+        "cache_read": 2904960
+      }
     }
   }
 }
