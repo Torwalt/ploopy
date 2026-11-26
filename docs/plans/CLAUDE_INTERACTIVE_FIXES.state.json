@@ -47,6 +47,33 @@
         "reasoning": 29497,
         "cache_read": 4572928
       }
+    },
+    "1.3": {
+      "status": "landed",
+      "outcome": "done",
+      "date": "2026-11-26T22:19:56+01:00",
+      "agent": "opencode opencode-go/deepseek-v4.1-flash high",
+      "base": "b3ff7d16fd1b232e784ad857ea0884ca615c453a",
+      "commits": [
+        "d8c4964a646ac23a60cb086bffd4590fc53c06be Ignore startup-dialog matches from the work order"
+      ],
+      "attempts": 1,
+      "notes": [
+        "`go test ./...` failed once and passed on a rerun"
+      ],
+      "handover": "# Handover — 1.3 Ignore startup-dialog matches that are the work order's own text\n\n**What landed**: commit `d8c4964`. `startupDialog` now takes the session prompt and\nonly counts a regex match when that matched text does not occur in the prompt.\nMatching is case-insensitive with runs of whitespace collapsed and a leading\n`❯` marker stripped (`normalizeDialogText`, `interactive.go:429`). Every match\nin a pattern is checked, not just the first (`dialogMatch`, `:420`), so a tail\ncontaining both the prompt's prose and a genuine, differently-worded dialog\nstill fails. The scan still ends only at `UserPromptSubmit`; unknown dialogs are\nstill never answered.\n\n**Landmark drift**: none. `sawOutput` is at `interactive.go:373`, the patterns at\n`:393`, `startupDialog` at `:404`. The new tests sit after\n`TestInteractiveUnknownDialogIsNotAnswered`.\n\n**Deviations from the work order**: none of substance. The fake scenario\n`prompt-echo` (`interactive_test.go`) echoes the prompt to the PTY with a 300 ms\npause before forwarding `UserPromptSubmit`; the pause makes the pre-fix failure\ndeterministic rather than depending on read/hook arrival order. The pasted test\nuses a prompt just over the 64 KiB argument limit and puts the dialog phrases at\nits end so they remain inside the 16 KiB terminal tail.\n\n**What the next session must know**: D1 deliberately accepts a false negative —\na real startup dialog whose matched phrase also appears verbatim in the work\norder is ignored and fails through the existing startup deadline (or the\n\"never became ready\" path for a large paste). Do not \"fix\" that later without a\nnew decision. `dialogMatch` normalizes the prompt once per `startupDialog` call;\nkeep it that way if the patterns grow. `startupDialog` is package-private and has\nonly the one production caller, but its signature changed from one argument to\ntwo; grep if a later unit adds callers.\n\n**Open problems**: none. Verified on this host: the two new interactive tests\nfail with the old `MatchString` behaviour and pass with the change;\n`TestInteractiveTrustDialogIsNotAccepted`, `TestInteractiveAuthFailureIsReported`\nand `TestInteractiveUnknownDialogIsNotAnswered` stay green. `go build -o\n/dev/null ./...`, `go vet ./...`, `test -z \"$(gofmt -l .)\"` and `go test ./...`\nare green. `nix flake check` was not run (not required by this unit's checks).",
+      "session_id": "ses_de6481638ffeRAapud99Ip5F6p",
+      "cost_usd": 0.017952498,
+      "harness": "opencode",
+      "elapsed_s": 184,
+      "session_s": 139,
+      "test_s": 44,
+      "tokens": {
+        "input": 48543,
+        "output": 5468,
+        "reasoning": 5343,
+        "cache_read": 1394816
+      }
     }
   }
 }
