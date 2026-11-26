@@ -143,3 +143,75 @@ persisted together in one issue.
 plan when necessary lints clean, and any optional findings are committed in one
 follow-up document linked from the summary. No source or tests changed.
 
+
+## For the author
+
+24 findings: 2 slips, 4 gaps and 3 design findings go to
+`docs/plans/CLAUDE_INTERACTIVE_FIXES.md` in 8 units; 3 required design
+recommendations are explained below; 1 was dropped. 14 optional improvements
+are collected in
+[follow-up issue](CLAUDE_INTERACTIVE_FOLLOWUPS_06b7488af4ed.md), for later
+interactive organization or disposal.
+
+Required, by fix unit:
+
+- 1.1 (slips, from 1.3 F1 and F2): `Transcript.Follow` returns on a blank path
+  before closing `Events()`, which can hang `reap`; and a record being dropped
+  past 64 MiB still accumulates without bound.
+- 1.2 (gap, from 2.1 F1): a pasted prompt blocked on a non-reading terminal is
+  not released by `PTY.Close`, so cancellation or timeout hangs `Wait`.
+- 1.3 (D1, from 2.1 F2), 1.4 (D2, from 2.1 F3), 1.5 (D3, from 2.2 F1): below.
+- 1.6 (gap, from 2.2 F2): a `statusLine` in `managed-settings.d/*.json` (which
+  2.1.287 reads) is not detected, so a cap is accepted and fails after the spend.
+- 1.7 (gap, from 3.2 F1): the run line omits the transport when Claude runs only
+  as a unit's own agent, such as a review triage.
+- 1.8 (gap, from the seams F1): `history --import` overwrites an interactive
+  session's recorded window with nil by parsing its raw PTY log as stream-json.
+
+### Which terminal text may count as a startup dialog?
+
+`sawOutput` scans the whole terminal tail for dialog phrases until
+`UserPromptSubmit` is accepted, and the TUI can render the work order first, so
+prose like "Do you want to…" or "(y/n)" aborts a valid session. Stopping the
+scan at some moment depends on frame ordering nobody has verified.
+
+- **Recommended:** ignore a match whose text occurs in the prompt; it is
+  independent of timing and still never answers a real dialog.
+- **Alternatives:** stop scanning at the first ready footer (a positional
+  prompt can share that frame); stop at `SessionStart` (assumes every startup
+  screen precedes it, and loses later auth text); strip the prompt from the
+  tail (fragile against wrapping).
+- **Planned as:** D1, unit 1.3.
+
+### How should `Spec.Extra` treat short-option clusters?
+
+`-pc` and `-r<uuid>` pass validation and start print mode or resume a session.
+Parsing them properly needs a table of which short options take values.
+
+- **Recommended:** refuse every single-dash token longer than two characters
+  and point to separate or long options; it cannot launch another mode.
+- **Alternatives:** parse clusters against a maintained short-option table
+  (exact but brittle across CLI versions); refuse only clusters containing
+  `p`, `c`, `r` or `w` (misreads attached values such as `-dapi`).
+- **Planned as:** D2, unit 1.4.
+
+### When has required cost telemetry failed during work?
+
+With a cap, one cost sample followed by silence leaves the cap unenforced and
+`Wait` error-free. The status line only refreshes when something renders, so
+time alone does not show failure.
+
+- **Recommended:** after a first cost sample, a status sample without cost (or
+  undecodable), or transcript usage not followed by a cost sample within 30 s,
+  stops the session with an explicit error, not `Exhausted`.
+- **Alternatives:** a pure time-based liveness bound (stops long tool runs
+  that spend nothing); a check only at `finish` (keeps spending past the cap);
+  reporting wrapper forwarding failures through a file (more plumbing, misses
+  observations that omit cost).
+- **Planned as:** D3, unit 1.5. The 30 s lag is provisional.
+
+### Dropped
+
+- F1 from 1.1: the stale Nix vendor hash in `da9b2a1` was corrected by the next
+  landed commit `1e676bc`; `flake.nix:39` holds the right hash at the reviewed
+  head, so there is nothing to fix.
