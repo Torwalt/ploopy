@@ -20,9 +20,11 @@ import (
 const (
 	// transcriptPoll is how often a tail that has reached EOF looks again.
 	transcriptPoll = 25 * time.Millisecond
-	// transcriptMaxRecord bounds a record held while waiting for its newline.
-	transcriptMaxRecord = 64 << 20
 )
+
+// transcriptMaxRecord bounds a record held while waiting for its newline. It is
+// a variable so tests can shorten the bound.
+var transcriptMaxRecord = 64 << 20
 
 // TranscriptOptions configure the reader of one native session transcript.
 // Path is the transcript a SessionStart hook named; it may not exist yet.
@@ -175,10 +177,10 @@ type transcriptBlock struct {
 // missing file is waited for; a record that has not received its newline is
 // kept until the rest arrives.
 func (t *Transcript) Follow(ctx context.Context) error {
+	defer close(t.events)
 	if strings.TrimSpace(t.opts.Path) == "" {
 		return errors.New("claude transcript: no path")
 	}
-	defer close(t.events)
 
 	var file *os.File
 	defer func() {
@@ -187,8 +189,7 @@ func (t *Transcript) Follow(ctx context.Context) error {
 		}
 	}()
 
-	var pending []byte
-	dropping := false
+	record := transcriptRecord{max: transcriptMaxRecord}
 	chunk := make([]byte, 64*1024)
 	for {
 		select {
@@ -217,29 +218,17 @@ func (t *Transcript) Follow(ctx context.Context) error {
 
 		n, err := file.Read(chunk)
 		if n > 0 {
-			pending = append(pending, chunk[:n]...)
-			for {
-				newline := bytes.IndexByte(pending, '\n')
-				if newline < 0 {
-					break
-				}
-				line := pending[:newline]
-				pending = pending[newline+1:]
-				if dropping {
-					dropping = false
-					continue
-				}
+			lines, dropped := record.write(chunk[:n])
+			if dropped {
+				t.note(fmt.Sprintf("a transcript record larger than %d bytes was dropped", transcriptMaxRecord))
+			}
+			for _, line := range lines {
 				if !t.observe(ctx, line) {
 					if ctx.Err() != nil {
 						return ctx.Err()
 					}
 					return nil
 				}
-			}
-			if !dropping && len(pending) > transcriptMaxRecord {
-				t.note(fmt.Sprintf("a transcript record larger than %d bytes was dropped", transcriptMaxRecord))
-				pending = pending[:0]
-				dropping = true
 			}
 			continue
 		}
@@ -252,6 +241,51 @@ func (t *Transcript) Follow(ctx context.Context) error {
 			return waitErr
 		}
 	}
+}
+
+// transcriptRecord assembles newline-terminated records from reads. While a
+// record is being dropped its bytes are discarded as they arrive, so pending
+// never holds more than max bytes of it.
+type transcriptRecord struct {
+	pending  []byte
+	dropping bool
+	max      int
+}
+
+// write adds one read's bytes and returns the records it completed. A record
+// that outgrows max is dropped once and reported; a record ending on its
+// newline in a later read is decoded normally.
+func (r *transcriptRecord) write(chunk []byte) (lines [][]byte, dropped bool) {
+	for len(chunk) > 0 {
+		if r.dropping {
+			newline := bytes.IndexByte(chunk, '\n')
+			if newline < 0 {
+				return lines, dropped
+			}
+			r.dropping = false
+			chunk = chunk[newline+1:]
+			continue
+		}
+		newline := bytes.IndexByte(chunk, '\n')
+		if newline < 0 {
+			if len(r.pending)+len(chunk) > r.max {
+				r.pending = nil
+				r.dropping = true
+				dropped = true
+				return lines, dropped
+			}
+			r.pending = append(r.pending, chunk...)
+			return lines, dropped
+		}
+		line := chunk[:newline]
+		if len(r.pending) > 0 {
+			line = append(r.pending, line...)
+			r.pending = nil
+		}
+		lines = append(lines, line)
+		chunk = chunk[newline+1:]
+	}
+	return lines, dropped
 }
 
 // wait sleeps until the next poll, unless the reader is stopped.

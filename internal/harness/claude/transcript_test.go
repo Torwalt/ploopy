@@ -335,6 +335,90 @@ func TestAnotherSessionsRecordsAreIgnored(t *testing.T) {
 	}
 }
 
+// Follow promises to close Events on every return, including the early one for
+// a path that names no transcript.
+func TestFollowClosesEventsWhenItReturnsForABlankPath(t *testing.T) {
+	transcript := NewTranscript(TranscriptOptions{Path: "   "})
+	if err := transcript.Follow(context.Background()); err == nil {
+		t.Fatal("a blank path was followed")
+	}
+	select {
+	case event, ok := <-transcript.Events():
+		if ok {
+			t.Fatalf("events channel stayed open; got %+v", event)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("events channel was not closed")
+	}
+}
+
+// A record that outgrows the bound is discarded as its bytes arrive, so the
+// pending buffer never holds more than the bound. Only the record ending on
+// the next newline is decoded.
+func TestOverlongRecordIsDiscardedAsItsBytesArrive(t *testing.T) {
+	record := transcriptRecord{max: 64}
+	chunk := []byte(strings.Repeat("x", 24))
+	drops := 0
+	for i := 0; i < 8; i++ {
+		_, dropped := record.write(chunk)
+		if dropped {
+			drops++
+		}
+		if len(record.pending) > record.max {
+			t.Fatalf("pending held %d bytes with a %d-byte bound", len(record.pending), record.max)
+		}
+	}
+	if drops != 1 {
+		t.Fatalf("the overlong record was dropped %d times, want once", drops)
+	}
+	lines, _ := record.write([]byte("\ntail\n"))
+	if len(lines) != 1 || string(lines[0]) != "tail" {
+		t.Fatalf("the record after the dropped one: %q", lines)
+	}
+}
+
+// The whole reader drops an overlong record once, emits no text from it, and
+// still decodes the record that follows its newline.
+func TestOverlongRecordIsDroppedOnceAndTheNextIsDecoded(t *testing.T) {
+	previous := transcriptMaxRecord
+	transcriptMaxRecord = 1 << 10
+	t.Cleanup(func() { transcriptMaxRecord = previous })
+
+	path := transcriptPath(t)
+	transcript, _ := followTranscript(t, path)
+
+	overlong := strings.Repeat("x", transcriptMaxRecord*8)
+	for start := 0; start < len(overlong); start += transcriptMaxRecord / 2 {
+		end := start + transcriptMaxRecord/2
+		if end > len(overlong) {
+			end = len(overlong)
+		}
+		appendTranscript(t, path, overlong[start:end])
+		time.Sleep(20 * time.Millisecond)
+	}
+
+	writeTranscript(t, path,
+		"",
+		nativeText("u1", "msg_1", 1, 1, "after"),
+	)
+
+	events := collectUntilText(t, transcript.Events(), "after")
+	for _, event := range events {
+		if event.Kind == harness.EventText && strings.Contains(event.Text, "xxxx") {
+			t.Fatalf("the dropped record was emitted: %q", event.Text)
+		}
+	}
+	dropped := 0
+	for _, note := range transcript.Notes() {
+		if strings.Contains(note, "dropped") {
+			dropped++
+		}
+	}
+	if dropped != 1 {
+		t.Fatalf("the overlong record was noted %d times: %v", dropped, transcript.Notes())
+	}
+}
+
 func TestCancellingTheTranscriptTailingReturns(t *testing.T) {
 	path := transcriptPath(t)
 	if err := os.WriteFile(path, nil, 0o600); err != nil {
