@@ -74,6 +74,30 @@
         "reasoning": 5343,
         "cache_read": 1394816
       }
+    },
+    "1.4": {
+      "status": "landed",
+      "outcome": "done",
+      "date": "2026-11-26T22:22:05+01:00",
+      "agent": "opencode opencode-go/deepseek-v4.1-flash high",
+      "base": "bb22a8a6b88b2a0fef3a2356b35488f788250f0d",
+      "commits": [
+        "236f82f214a533e5e9ebb1b088da3030f3b8c07d Reject short-option clusters in interactive harness arguments"
+      ],
+      "attempts": 1,
+      "handover": "# Handover — 1.4 Refuse short-option clusters and attached short values in `Spec.Extra`\n\n**What landed**: commit `236f82f`. `validateInteractive` now refuses any\n`Spec.Extra` token that begins with a single `-`, is longer than two characters\nand does not begin with `--`, before the child is launched. This covers `-pc`,\n`-cp`, `-r\u003cuuid\u003e`, `-w\u003cname\u003e` and attached short values such as `-dapi`. The\nerror names the token and asks for separate short options or the long\n`--name=value` form. The existing exact-name checks run first, so `-p`, `-r`,\n`--resume=abc`, etc. keep their more specific errors.\n\n**Landmark drift**: none. `validateInteractive` is still at\n`internal/harness/claude/interactive.go:150`; the new rule is at `:167-172`.\nThe rejection cases were added to `TestInteractiveRejectsPrintAndConflictingFlags`\nand a sibling `TestInteractiveAcceptsSeparateShortAndLongOptions` was added just\nafter it.\n\n**Deviations from the work order**: none of substance. The refusal cases include\n`-dapi` in addition to the three named spellings, matching D2's example. The\npositive sibling test calls `validateInteractive` directly rather than launching\na session, since it only guards against over-refusal.\n\n**What the next session must know**: the rule deliberately refuses *all*\nsingle-dash tokens longer than two characters, including any future legitimate\nshort option written in attached form; there is no maintained table of\nvalue-taking short options, per D2. Do not narrow it to specific letters `p`,\n`c`, `r`, `w` without a new decision. `-x` (length two) and every `--...` form\nremaining accepted is asserted by the sibling test.\n\n**Open problems**: none. Verified that the new refusal cases fail against the\npre-change `validateInteractive` (`extra [-pc]: error \u003cnil\u003e`), then pass with the\nrule. `go build -o /dev/null ./...`, `go vet ./...`,\n`test -z \"$(gofmt -l .)\"` and `go test ./...` are green. `nix flake check` was\nnot run (not required by this unit's checks).",
+      "session_id": "ses_de6454697ffe3hQVeu8ZiZjrHD",
+      "cost_usd": 0.011731008,
+      "harness": "opencode",
+      "elapsed_s": 129,
+      "session_s": 106,
+      "test_s": 22,
+      "tokens": {
+        "input": 37900,
+        "output": 3180,
+        "reasoning": 3465,
+        "cache_read": 686336
+      }
     }
   }
 }
