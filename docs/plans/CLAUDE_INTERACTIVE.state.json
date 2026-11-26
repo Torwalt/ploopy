@@ -82,6 +82,30 @@
         "reasoning": 41277,
         "cache_read": 6387072
       }
+    },
+    "2.1": {
+      "status": "landed",
+      "outcome": "done",
+      "date": "2026-11-26T19:04:14+01:00",
+      "agent": "opencode opencode-go/deepseek-v4.1-flash high",
+      "base": "5a52826b1894d0561068181c14037cbc358ac54d",
+      "commits": [
+        "09869cc162d8b883d0d4e1b2688b00ad2d823486 Run interactive Claude sessions over a PTY"
+      ],
+      "attempts": 1,
+      "handover": "# Unit 2.1 handover\n\n## What landed\n\n- `09869cc` adds `internal/harness/claude/interactive.go`: an interactive\n  adapter behind `Harness.Interactive`. It runs `claude` directly on\n  `harness.StartPTY`, builds the supported interactive argv, supplies small\n  prompts as a `--` positional argument and oversized ones as bracketed paste,\n  and observes lifecycle hooks plus the native transcript.\n- It waits for `UserPromptSubmit` before treating a `Stop` as completion, holds\n  the turn open while `background_tasks` report work, drains the transcript\n  tail, requests exit with Ctrl-D, and escalates after the grace period.\n- It refuses print-mode/session-conflicting `Spec.Extra`, a non-UUID session ID,\n  and any interactive `Spec.MaxBudgetUSD` before launching Claude. Print mode\n  and its cache warming are unchanged.\n- `interactive_test.go` drives a PATH-injected fake `claude` (this test binary in\n  a guarded `TestMain`) over real PTYs: TTY fds, argv, multiline/large paste,\n  trust/auth/unknown dialogs, marker fallback, background completion, tool\n  events, graceful exit, SIGKILL escalation, cancellation, usage-limit\n  recognition, extra-flag validation and old-version rejection.\n- Logs: raw PTY bytes go to `Spec.LogPath`; the durable hook JSONL goes beside\n  it as `\u003cstem\u003e.hooks.jsonl`.\n\n## Landmark drift\n\n- `claude.go`'s old `Start` body is now `startPrint`; `Start` dispatches on\n  `Harness.Interactive`. Package/Start comments now describe both transports.\n- `hookSettings(collector)` from unit 1.2 and the transcript API from 1.3 are\n  used as written.\n\n## Deviations from the work order\n\n- The adapter refuses *any* `MaxBudgetUSD` in interactive mode for now, instead\n  of silently dropping it. Native cost monitoring is a later unit; this keeps\n  the preamble's \"never silently drop a cap\" rule.\n- Trust, auth and unknown startup dialogs are recognised and refused with an\n  actionable error rather than auto-answered, so ploopy never consents for the\n  author.\n- Session crons are observed but do not hold a turn open; only active\n  `background_tasks` do. Waiting on a recurring cron would never end.\n- Large-prompt threshold is 64 KiB. Readiness uses known prompt footers or a\n  bounded quiet window after `SessionStart`.\n\n## What the next session must know\n\n- Interactive mode is not yet reachable from commands/config; only\n  `New()` plus `Harness.Interactive = true` selects it. Wire the flag/config\n  later without inferring transport from model/auth.\n- Each interactive `Start` runs `claude --version` via `CheckHookSupport`; the\n  fake test helper answers that. A valid UUID is required (`Spec.SessionID` or\n  generated).\n- `Spec.LogPath` now means raw PTY bytes in this transport. Existing readers of\n  `.log` (rescue, `stats.LogBudgets`, land snapshots) may need a transport-aware\n  path later; the hook JSONL is the structured record today.\n- `Outcome.CostUSD` stays 0 and carries a degradation note until native cost\n  telemetry lands. Tokens and tool events come from the transcript.\n- Shutdown: 150 ms transcript drain, then `0x04`; after 2 s `PTY.Kill`, whose\n  own grace is 2 s. A completed turn keeps its marker and records a note when\n  termination was needed.\n- A `Stop` before `UserPromptSubmit` fails rather than judging; `StopFailure`\n  carrying rate-limit text becomes `Outcome.RateLimit`, never `BLOCKED`.\n- Fake-test env is `PLOOPY_TEST_CLAUDE_*`; the PATH script execs the package\n  test binary. `nix flake check` only compiles `cmd/ploopy`; run `go test ./...`\n  for the real suite.\n\n## Open problems\n\n- No live 2.1.287 interactive run was made (no paid session), so the exact TUI\n  footer pattern and whether `--permission-mode bypassPermissions` prompts on\n  startup are unverified. A fresh worktree may hit the trust dialog; ploopy\n  deliberately refuses it until the author trusts the checkout.\n- Native cost, statusline/rate-limit telemetry, transport metadata, CLI/config\n  selection and detached-mode preservation remain for later units.\n- The raw `.log` is ANSI terminal output; any consumer expecting stream-json\n  there needs updating in the unit that makes interactive mode production-callable.",
+      "session_id": "ses_de705d92affeAcvogESr8pAEi8",
+      "cost_usd": 0.08318434799999998,
+      "harness": "opencode",
+      "elapsed_s": 879,
+      "session_s": 859,
+      "test_s": 20,
+      "tokens": {
+        "input": 164114,
+        "output": 19212,
+        "reasoning": 49746,
+        "cache_read": 5730816
+      }
     }
   }
 }
