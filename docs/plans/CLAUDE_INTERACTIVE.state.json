@@ -130,6 +130,30 @@
         "reasoning": 49970,
         "cache_read": 18025088
       }
+    },
+    "3.1": {
+      "status": "landed",
+      "outcome": "done",
+      "date": "2026-11-26T19:25:42+01:00",
+      "agent": "opencode opencode-go/deepseek-v4.1-flash high",
+      "base": "3123f8d991f9df68155101f7676a531dbf550b08",
+      "commits": [
+        "00c0a626ef66697951081d2aa29faaedc4bd887e Wire the Claude interactive transport through every role"
+      ],
+      "attempts": 1,
+      "handover": "# Unit 3.1 handover\n\n## What landed\n\n- `00c0a62` wires the interactive Claude adapter through commands and config.\n- `--claude-interactive[=false]` is on `run`, `review` and `land`; absent, the\n  flag defers to `[agents.claude] interactive` in `.ploopy.toml`; absent both,\n  print stays the default. An explicit flag wins in either direction.\n- `allHarnesses` applies the file value to the one shared `*claude.Harness`, so\n  every role (primary, secondary, rescue, triage, lent subscription, landing\n  repair) sees the same transport. The loop has no new knowledge of adapters.\n- `chosenRun.interactive` is read from the shared adapter, survives\n  `overChosen`/`applyPlanSettings`, and is written explicitly as\n  `--claude-interactive=true|false` in detached launch arguments. Network\n  boundary: `launchArgs` always states it, so a file default of true cannot\n  override a chosen false in the child.\n- Config validation rejects `agents.\u003cnon-claude\u003e.interactive`, matching the\n  existing `cache` rule.\n- Tests cover absent/true/false, explicit false over a true file, flag over a\n  false file, flag presence only on the three session-starting commands,\n  OpenCode primary with Claude secondary/rescue, triage, lending, landing\n  repair, chained settings inheritance, and detached reconstruction.\n\n## Landmark drift\n\n- None named by the work order moved. `Agent` gained `Interactive *bool`;\n  `runFlags`/`landFlags` gained an `interactive` field.\n- New helper/source of truth: `cmd/ploopy/main.go` has\n  `claudeInteractiveFlag`, `addClaudeInteractiveFlag`, `applyTransport` and\n  `claudeInteractive`. `applyTransport` runs in `PersistentPreRunE` before any\n  session is constructed.\n- New tests are in `cmd/ploopy/interactive_flag_test.go`.\n\n## Deviations from the work order\n\n- Did not add board/selection UI or render the mode in run output: unit 3.2\n  explicitly owns interactive selection, provenance, auxiliary-role visibility\n  and run output. Keeping 3.1 to wiring avoids overlapping that unit.\n- Did not update README: stage 4.2 explicitly owns documenting flag true/false,\n  the repository default and scope.\n- Transport is resolved from the invocation root's config, before\n  `prepareTarget` loads the target worktree's config. The harness set is not\n  rebuilt for a worktree (same as all other agent preferences), so a config\n  change made only on the target branch is not re-read. Detached children\n  recompute from their root plus the explicit flag.\n\n## What the next session must know\n\n- To show or change the mode in the board (3.2), read/write\n  `e.harnesses.Get(\"claude\").(*claude.Harness).Interactive`; `resolveSettings`\n  then picks it into `chosenRun.interactive` for `launchArgs`. Do not add it to\n  `runSettings`/last-run JSON.\n- `applyTransport` only overrides when the flag is `Changed`; the file value is\n  already on the adapter from `allHarnesses`.\n- `launchArgs` always emits the flag, so any board change must be applied to\n  the shared adapter before `resolveSettings` or the detached child will get a\n  stale value.\n- A repository key on codex/opencode is an error from `config.Load`, not just\n  `Validate`.\n- Checks run green: `go build -o /dev/null ./...`, `go vet ./...`,\n  `test -z \"$(gofmt -l .)\"`, `go test ./...`, `nix flake check`.\n\n## Open problems\n\n- No live interactive run was made; earlier units still carry the unverified\n  trust/env concerns for the adapter itself.\n- Transport visibility and selection remain intentionally for 3.2, and the\n  documentation for 4.2.",
+      "session_id": "ses_de6e9f938ffe3Fx0gHdvZAjB4J",
+      "cost_usd": 0.054270330000000006,
+      "harness": "opencode",
+      "elapsed_s": 340,
+      "session_s": 317,
+      "test_s": 22,
+      "tokens": {
+        "input": 147411,
+        "output": 10960,
+        "reasoning": 13409,
+        "cache_read": 5845760
+      }
     }
   }
 }
