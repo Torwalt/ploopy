@@ -1,0 +1,24 @@
+{
+  "units": {
+    "1.1": {
+      "status": "landed",
+      "outcome": "done",
+      "date": "2026-11-26T20:08:03+01:00",
+      "agent": "opencode opencode-go/deepseek-v4.1-flash high",
+      "base": "bc1476f18735ba7746286e40ab4a41e1c78f37a6",
+      "attempts": 1,
+      "handover": "# Findings: unit 1.1 — Own an interactive child through a PTY\n\nReviewed: c80d9ba66737..da9b2a1af3a0, 4 files. Steps: all done.\n\n## F1 — The commit's Nix vendor hash does not match its own module inputs, so `nix flake check` fails\n\n- Class: slip\n- Confidence: high\n- Where: `flake.nix:39`\n- Situation: build the flake at `da9b2a1` (`nix build .#ploopy`, or the plan's\n  required `nix flake check`) from a clean store. `go.mod`/`go.sum` at this\n  commit add `github.com/creack/pty`, but the committed `vendorHash` is\n  `sha256-XIJ/3YMPju9FmiPaWTrVt9yPzLRVoVbrOzhadn/wBjE=`.\n- Happens: the fixed-output vendor derivation for that declared hash is not the\n  vendor tree this commit's module files produce. On a clean store Nix stops\n  with a hash mismatch; in this checkout's (previously populated) store the\n  stale vendor tree lacks `github.com/creack/pty`, and the build fails with\n  `internal/harness/pty.go:15:2: cannot find module providing package\n  github.com/creack/pty`. The correct hash for these exact module inputs is\n  `sha256-EuUL7Ghx8Yaw8RCmXEk0QtqDOEIdsUrPI7FTWtoOU5w=`.\n- Should: this commit should carry the matching vendor hash, as the work\n  order's *Done when* requires (\"Any new dependency and Nix vendor hash are\n  updated in this commit\") and the plan requires `nix flake check`.\n- Test: I exported `da9b2a1` with `git archive` into a temporary directory,\n  replaced the hash with a deliberately wrong value, and ran `nix build\n  .#ploopy`; Nix reported `got: sha256-EuUL7Ghx8Yaw8RCmXEk0QtqDOEIdsUrPI7FTWtoOU5w=`.\n  The following commit `1e676bc` changes only `flake.nix` to that value, with no\n  `go.mod`/`go.sum` change, and says it \"refreshes the Nix vendor hash for the\n  PTY dependency\".\n\nRequired: yes. The unit's own completion criterion and the plan's required final\ncheck both depend on a correct vendor hash.\n\n## What else was checked\n\n`go build -o /dev/null ./...`, `go vet ./...` and `gofmt -l .` are clean;\n`go test ./internal/harness -run TestPTY -count=1 -v` passes all eight PTY\ntests; the package cross-compiles for `linux/arm64` and `darwin/{amd64,arm64}`.\nThe `PTY` primitive itself (isatty on all three fds, raw I/O, whole-group\ntermination with TERM-then-KILL, timeout as exit 124 without being reported as\ncancellation, blocked-reader release, idempotent `Wait`, `Read`-only raw log)\nbehaves as the unit's *Done when* describes, and `proc.go` is unchanged.",
+      "session_id": "ses_de6c35568ffeQsmJdDserM0BsF",
+      "cost_usd": 0.025117824,
+      "harness": "opencode",
+      "elapsed_s": 349,
+      "session_s": 349,
+      "tokens": {
+        "input": 57048,
+        "output": 4212,
+        "reasoning": 17654,
+        "cache_read": 1147008
+      }
+    }
+  }
+}
