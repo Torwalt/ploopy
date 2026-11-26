@@ -283,6 +283,9 @@ func newReplay(e *env) *cobra.Command {
 			if entry.Agent != "" {
 				fmt.Printf("agent    %s\n", entry.Agent)
 			}
+			if transport := unitTransport(c, u.ID, entry.Agent); transport != "" {
+				fmt.Printf("transport %s\n", transport)
+			}
 			if entry.Attempts > 0 {
 				fmt.Printf("attempts %d\n", entry.Attempts)
 			}
@@ -314,6 +317,23 @@ func newReplay(e *env) *cobra.Command {
 			return nil
 		},
 	}
+}
+
+// unitTransport is the transport of the last session the unit's checkout
+// recorded, when its stats log still holds it.
+func unitTransport(c catalog.Copy, unit, agent string) string {
+	if c.Root == "" {
+		return ""
+	}
+	records, _ := stats.Load(stats.Dir(c.Root, c.Plan.Name()))
+	transport := ""
+	for _, r := range records {
+		if r.Kind == "session" && r.Role != "rescue" && r.Unit == unit && r.Transport != "" &&
+			(agent == "" || r.Agent == agent) {
+			transport = r.Transport
+		}
+	}
+	return transport
 }
 
 // unitArg is the unit named after the plan, or the one the author picks from

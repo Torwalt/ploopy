@@ -626,6 +626,7 @@ func (s *interactiveSession) finish() {
 	s.finishedOnce.Do(func() {
 		s.outcome.Exit = s.exit
 		s.outcome.TimedOut = s.timedOut
+		s.outcome.Transport = harness.TransportInteractive
 
 		s.mu.Lock()
 		failure := s.failed

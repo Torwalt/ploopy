@@ -127,6 +127,7 @@ func (h *Harness) startPrint(ctx context.Context, spec harness.Spec) (harness.Se
 	s := &session{
 		proc: proc, events: make(chan harness.Event, 64), stdin: &input{file: writer},
 		done: make(chan struct{}), id: spec.SessionID, calls: map[string]call{},
+		outcome: harness.Outcome{Transport: harness.TransportPrint},
 	}
 	if warming {
 		s.warm = newWarmer(s.stdin.send)

@@ -2,6 +2,7 @@ package stats
 
 import (
 	"encoding/json"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -253,5 +254,80 @@ func TestTheReportSaysWhatEachUsageWindowBought(t *testing.T) {
 		if !strings.Contains(text, want) {
 			t.Errorf("the report lacks %q:\n%s", want, text)
 		}
+	}
+}
+
+// A session's transport is named where its agent is identified, without
+// splitting the agent into separate groups.
+func TestTheReportNamesEachAgentsTransports(t *testing.T) {
+	p, s := fixture()
+	records := []Record{
+		{Kind: "session", Unit: "1.1", Agent: "claude sonnet high", Verdict: "landed",
+			Transport: harness.TransportPrint},
+		{Kind: "session", Unit: "1.2", Agent: "claude sonnet high", Verdict: "landed",
+			Transport: harness.TransportInteractive},
+		{Kind: "session", Unit: "2.1", Agent: "opencode deepseek/deepseek-flash high", Verdict: "landed"},
+	}
+
+	text := Report(p, s, records, nil)
+	for _, want := range []string{
+		"claude sonnet high  2 session(s)  (print 1, interactive 1)",
+		"opencode deepseek/deepseek-flash high  1 session(s)",
+	} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("the report lacks %q:\n%s", want, text)
+		}
+	}
+	if strings.Contains(text, "opencode deepseek/deepseek-flash high  1 session(s)  (") {
+		t.Fatalf("a harness with no transport was annotated:\n%s", text)
+	}
+}
+
+func TestARecordWithoutTransportSerializesAsBefore(t *testing.T) {
+	line, err := json.Marshal(Record{Kind: "session", Run: "r"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(line), "transport") {
+		t.Fatalf("record %s", line)
+	}
+}
+
+func TestTheLogRoundTripsTheTransport(t *testing.T) {
+	dir := t.TempDir()
+	records := []Record{
+		{Kind: "session", Run: "r", Unit: "1.1", Agent: "claude sonnet high",
+			Transport: harness.TransportPrint},
+		{Kind: "session", Run: "r", Unit: "1.2", Agent: "claude sonnet high",
+			Transport: harness.TransportInteractive},
+		{Kind: "session", Run: "r", Unit: "1.3", Agent: "opencode deepseek/deepseek-flash high"},
+	}
+	for _, r := range records {
+		if err := Append(dir, r); err != nil {
+			t.Fatal(err)
+		}
+	}
+	loaded, err := Load(dir)
+	if err != nil || len(loaded) != 3 {
+		t.Fatalf("records %+v, error %v", loaded, err)
+	}
+	if loaded[0].Transport != harness.TransportPrint ||
+		loaded[1].Transport != harness.TransportInteractive ||
+		loaded[2].Transport != "" {
+		t.Fatalf("transports %q, %q, %q", loaded[0].Transport, loaded[1].Transport, loaded[2].Transport)
+	}
+}
+
+func TestALogWithoutTransportStillLoads(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(logPath(dir), []byte(`{"kind":"session","run":"r"}`+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	loaded, err := Load(dir)
+	if err != nil || len(loaded) != 1 {
+		t.Fatalf("records %+v, error %v", loaded, err)
+	}
+	if loaded[0].Transport != "" {
+		t.Fatalf("an old record gained transport %q", loaded[0].Transport)
 	}
 }

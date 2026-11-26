@@ -74,7 +74,7 @@ func (l *Loop) accountSession(u plan.Unit, stem string, agent Agent, info sessio
 
 	r := stats.Record{
 		Kind: "session", Role: role, Unit: u.ID, Stem: stem, Agent: agent.Label(),
-		Started: info.Started, Seconds: info.Took.Seconds(),
+		Transport: outcome.Transport, Started: info.Started, Seconds: info.Took.Seconds(),
 		Verify: verify.Seconds(), Test: test.Seconds(),
 		CostUSD: outcome.CostUSD, Turns: outcome.Turns, Tools: info.Tools,
 		Verdict: verdict, Reason: firstLine(reason),
@@ -101,7 +101,7 @@ func (l *Loop) accountSession(u plan.Unit, stem string, agent Agent, info sessio
 	_ = history.Append(l.opts.History, history.Record{
 		ReviewMode: l.reviewMode, ReviewBase: l.reviewBase, ReviewHead: l.reviewHead,
 		Plan: l.name, Role: role, Branch: l.opts.Branch, Run: l.runID, Unit: u.ID, Stem: stem,
-		Agent: agent.Label(), Harness: agent.Harness.Name(),
+		Agent: agent.Label(), Harness: agent.Harness.Name(), Transport: outcome.Transport,
 		Started: info.Started, Seconds: info.Took.Seconds(), Verdict: verdict,
 		Tokens: tokens, CostUSD: outcome.CostUSD, Pings: outcome.Pings, PingTokens: pingTokens,
 		Before: outcome.BudgetBefore, After: outcome.Budget,

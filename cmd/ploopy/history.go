@@ -58,7 +58,11 @@ func showHistory(ctx context.Context, e *env, importLogs bool) error {
 	} else {
 		fmt.Printf("%d session(s) in %s\n\n", len(records), path)
 		for _, est := range history.Estimates(records) {
-			fmt.Printf("%-40s %s\n", est.Agent, est.Describe())
+			line := fmt.Sprintf("%-40s %s", est.Agent, est.Describe())
+			if summary := stats.TransportSummary(transportsFor(records, est.Agent)); summary != "" {
+				line += "  " + summary
+			}
+			fmt.Println(line)
 		}
 	}
 
@@ -72,6 +76,17 @@ func showHistory(ctx context.Context, e *env, importLogs bool) error {
 		fmt.Printf("%-8s %s%s\n", h.Name(), budget.Describe(now), seen)
 	}
 	return nil
+}
+
+// transportsFor counts the transports an agent's recorded sessions used.
+func transportsFor(records []history.Record, agent string) map[string]int {
+	counts := map[string]int{}
+	for _, r := range records {
+		if r.Agent == agent && r.Transport != "" {
+			counts[r.Transport]++
+		}
+	}
+	return counts
 }
 
 // importHistory adds the sessions every checkout's stats logs hold and the
@@ -119,7 +134,7 @@ func importHistory(ctx context.Context, e *env, path string) (int, error) {
 				r := history.Record{
 					ReviewMode: rec.ReviewMode, ReviewBase: rec.ReviewBase, ReviewHead: rec.ReviewHead,
 					Plan: name, Role: rec.Role, Branch: tree.Branch, Run: rec.Run, Unit: rec.Unit, Stem: rec.Stem,
-					Agent: rec.Agent, Harness: strings.Fields(rec.Agent + " ?")[0],
+					Agent: rec.Agent, Harness: strings.Fields(rec.Agent + " ?")[0], Transport: rec.Transport,
 					Started: rec.Started, Seconds: rec.Seconds, Verdict: rec.Verdict,
 					Tokens: rec.Tokens, CostUSD: rec.CostUSD, After: rec.Budget, Degraded: rec.Degraded,
 					Pings: rec.Pings, PingTokens: rec.PingTokens,

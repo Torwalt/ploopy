@@ -29,6 +29,7 @@ type Record struct {
 	Stem       string          `json:"stem"`
 	Agent      string          `json:"agent"`
 	Harness    string          `json:"harness"`
+	Transport  string          `json:"transport,omitempty"`
 	Started    time.Time       `json:"started"`
 	Seconds    float64         `json:"seconds"`
 	Verdict    string          `json:"verdict"`

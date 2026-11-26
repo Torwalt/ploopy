@@ -218,6 +218,9 @@ func TestInteractiveSessionUsesARealTerminalAndNoPrintArguments(t *testing.T) {
 	if outcome.SessionID != fakeSessionID {
 		t.Fatalf("session id %q", outcome.SessionID)
 	}
+	if outcome.Transport != harness.TransportInteractive {
+		t.Fatalf("transport %q, want interactive", outcome.Transport)
+	}
 	if outcome.Tokens.Total() == 0 {
 		t.Fatal("the transcript reported no tokens")
 	}

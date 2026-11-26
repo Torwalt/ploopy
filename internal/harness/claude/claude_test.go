@@ -74,6 +74,9 @@ func TestTheOutcomeComesFromTheResultEvent(t *testing.T) {
 	if outcome.SessionID != "abc" {
 		t.Fatalf("session id %q", outcome.SessionID)
 	}
+	if outcome.Transport != harness.TransportPrint {
+		t.Fatalf("transport %q, want print", outcome.Transport)
+	}
 	if outcome.Exit != 0 || outcome.TimedOut {
 		t.Fatalf("exit %d timedOut %v", outcome.Exit, outcome.TimedOut)
 	}

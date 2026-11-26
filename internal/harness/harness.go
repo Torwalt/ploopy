@@ -88,6 +88,14 @@ func (t Tokens) Generated() int { return t.Output + t.Reasoning }
 // Total is everything.
 func (t Tokens) Total() int { return t.Prompt() + t.Generated() }
 
+// Transport names which of a harness's transports ran a session. It is
+// descriptive only: the judge never reads it, and a harness with one transport
+// leaves it empty.
+const (
+	TransportPrint       = "print"
+	TransportInteractive = "interactive"
+)
+
 // Outcome is how a session ended. What an adapter cannot observe stays zero.
 type Outcome struct {
 	Marker    Marker
@@ -95,6 +103,7 @@ type Outcome struct {
 	Exit      int
 	TimedOut  bool
 	SessionID string
+	Transport string `json:"transport,omitempty"`
 	CostUSD   float64
 	Tokens    Tokens
 	Turns     int

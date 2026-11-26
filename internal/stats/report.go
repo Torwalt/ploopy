@@ -239,34 +239,38 @@ func (r *report) loggedCost() (float64, bool, bool) {
 // file per unit.
 func (r *report) agents() {
 	type tally struct {
-		count int
-		cost  float64
+		count      int
+		cost       float64
+		transports map[string]int
 	}
 	byAgent := map[string]*tally{}
 	var order []string
-	add := func(agent string, cost float64) {
+	add := func(agent string, cost float64, transport string) {
 		if agent == "" {
 			return
 		}
 		t, ok := byAgent[agent]
 		if !ok {
-			t = &tally{}
+			t = &tally{transports: map[string]int{}}
 			byAgent[agent] = t
 			order = append(order, agent)
 		}
 		t.count++
 		t.cost += cost
+		if transport != "" {
+			t.transports[transport]++
+		}
 	}
 	what := "session(s)"
 	for _, rec := range r.records {
 		if rec.Kind == "session" {
-			add(rec.Agent, rec.CostUSD)
+			add(rec.Agent, rec.CostUSD, rec.Transport)
 		}
 	}
 	if len(order) == 0 {
 		what = "unit(s)"
 		for _, ue := range r.entries() {
-			add(ue.entry.Agent, ue.entry.CostUSD)
+			add(ue.entry.Agent, ue.entry.CostUSD, "")
 		}
 	}
 	for i, agent := range order {
@@ -279,7 +283,48 @@ func (r *report) agents() {
 		if cost := r.cost(t.cost, strings.HasPrefix(agent, "claude")); cost != "" {
 			line += "  " + cost
 		}
+		if summary := TransportSummary(t.transports); summary != "" {
+			line += "  " + summary
+		}
 		r.line("%-9s %s", title, line)
+	}
+}
+
+// TransportSummary names the transports the counted sessions used. A single
+// transport needs no count; several are listed print first, then by name.
+func TransportSummary(counts map[string]int) string {
+	if len(counts) == 0 {
+		return ""
+	}
+	names := make([]string, 0, len(counts))
+	for name := range counts {
+		names = append(names, name)
+	}
+	sort.Slice(names, func(i, j int) bool {
+		ri, rj := transportRank(names[i]), transportRank(names[j])
+		if ri != rj {
+			return ri < rj
+		}
+		return names[i] < names[j]
+	})
+	if len(names) == 1 {
+		return "(" + names[0] + ")"
+	}
+	parts := make([]string, 0, len(names))
+	for _, name := range names {
+		parts = append(parts, fmt.Sprintf("%s %d", name, counts[name]))
+	}
+	return "(" + strings.Join(parts, ", ") + ")"
+}
+
+func transportRank(name string) int {
+	switch name {
+	case harness.TransportPrint:
+		return 0
+	case harness.TransportInteractive:
+		return 1
+	default:
+		return 2
 	}
 }
 

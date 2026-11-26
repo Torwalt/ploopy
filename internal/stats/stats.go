@@ -51,6 +51,7 @@ type Record struct {
 	Unit       string          `json:"unit,omitempty"`
 	Stem       string          `json:"stem,omitempty"`
 	Agent      string          `json:"agent,omitempty"`
+	Transport  string          `json:"transport,omitempty"`
 	Started    time.Time       `json:"started"`
 	Seconds    float64         `json:"seconds"`
 	Verify     float64         `json:"verify_s,omitempty"`

@@ -2,7 +2,9 @@ package history_test
 
 import (
 	"math"
+	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -110,8 +112,10 @@ func TestAResetWindowIsNotAShare(t *testing.T) {
 func TestTheLogSurvivesARoundTrip(t *testing.T) {
 	path := history.Path(t.TempDir())
 	first := claude("1.1", "landed", 0.49, 0.59, 0.39, 0.40, false)
+	first.Transport = harness.TransportPrint
 	second := claude("1.2", "landed", 0.59, 0.72, 0.40, 0.41, false)
 	second.After.At = second.After.At.Add(time.Hour)
+	second.Transport = harness.TransportInteractive
 	for _, r := range []history.Record{first, second} {
 		if err := history.Append(path, r); err != nil {
 			t.Fatal(err)
@@ -123,6 +127,9 @@ func TestTheLogSurvivesARoundTrip(t *testing.T) {
 	records, err := history.Load(path)
 	if err != nil || len(records) != 2 {
 		t.Fatalf("records %+v, error %v", records, err)
+	}
+	if records[0].Transport != harness.TransportPrint || records[1].Transport != harness.TransportInteractive {
+		t.Fatalf("transports %q and %q did not round-trip", records[0].Transport, records[1].Transport)
 	}
 	latest := history.Latest(records, "claude")
 	if latest == nil || latest.Session.Used != 0.72 {
@@ -147,5 +154,27 @@ func TestAttemptsCountInTheOrderTheyRan(t *testing.T) {
 	e := history.For(records, "claude sonnet high")
 	if !e.Known() || !near(e.CostUSD, 4) || !near(e.Minutes, 40) || !near(e.Session, 0.2) {
 		t.Fatalf("estimate %+v", e)
+	}
+}
+
+// A record written before transport existed still loads, with no transport.
+func TestARecordWithoutTransportStillLoads(t *testing.T) {
+	path := history.Path(t.TempDir())
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	old := `{"plan":"MAP_EDITOR","run":"r0","unit":"1.1","stem":"1.1-0","agent":"claude sonnet high","harness":"claude","verdict":"landed"}` + "\n"
+	if err := os.WriteFile(path, []byte(old), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	records, err := history.Load(path)
+	if err != nil || len(records) != 1 {
+		t.Fatalf("records %+v, error %v", records, err)
+	}
+	if records[0].Transport != "" {
+		t.Fatalf("an old record gained transport %q", records[0].Transport)
+	}
+	if strings.Contains(old, "transport") {
+		t.Fatalf("fixture contains transport: %s", old)
 	}
 }
