@@ -66,12 +66,15 @@ type statuslineWindow struct {
 
 // Status is one statusline observation: the native estimated dollars and the
 // subscription windows, kept apart from the transcript's token counts.
+// Unreadable marks a document that could not be decoded; the private token
+// still ties it to this session, so a cap can see that its telemetry broke.
 type Status struct {
-	At        time.Time
-	SessionID string
-	CostUSD   float64
-	HasCost   bool
-	Budget    *harness.Budget
+	At         time.Time
+	SessionID  string
+	CostUSD    float64
+	HasCost    bool
+	Budget     *harness.Budget
+	Unreadable bool
 }
 
 // decodeStatus turns one native statusline document into an observation. A
@@ -292,9 +295,10 @@ func (c *HookCollector) recordStatus(raw json.RawMessage) bool {
 	status, err := decodeStatus(raw, time.Now())
 	if err != nil {
 		c.note("a status line event was refused: " + err.Error())
-		return false
-	}
-	if status.SessionID != c.options.SessionID {
+		// The token is private to this session, so even an undecodable
+		// observation says this session's cost telemetry has gone bad.
+		status = Status{At: time.Now(), SessionID: c.options.SessionID, Unreadable: true}
+	} else if status.SessionID != c.options.SessionID {
 		c.note("a status line for another session was refused")
 		return false
 	}

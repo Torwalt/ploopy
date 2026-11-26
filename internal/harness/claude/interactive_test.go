@@ -710,6 +710,87 @@ func TestInteractiveMalformedCostTelemetryIsObservable(t *testing.T) {
 	}
 }
 
+func TestInteractiveCapStopsWhenCostDisappears(t *testing.T) {
+	dir, _ := fakeInteractiveClaude(t, "cost-then-window")
+	spec := interactiveSpec(dir)
+	spec.MaxBudgetUSD = 1
+	spec.Timeout = 5 * time.Second
+	outcome, _, err := runInteractive(t, spec)
+	if err == nil || !strings.Contains(err.Error(), "cap") || !strings.Contains(err.Error(), "cost telemetry") {
+		t.Fatalf("error %v, outcome %+v", err, outcome)
+	}
+	if outcome.Exhausted != "" {
+		t.Fatalf("stopped telemetry was reported as exhausted: %+v", outcome)
+	}
+	if outcome.CostUSD != 0.2 {
+		t.Fatalf("the last observed cost was lost: %+v", outcome)
+	}
+}
+
+func TestInteractiveCapStopsWhenLaterCostCannotBeDecoded(t *testing.T) {
+	dir, _ := fakeInteractiveClaude(t, "cost-then-bad")
+	spec := interactiveSpec(dir)
+	spec.MaxBudgetUSD = 1
+	spec.Timeout = 5 * time.Second
+	outcome, _, err := runInteractive(t, spec)
+	if err == nil || !strings.Contains(err.Error(), "cap") || !strings.Contains(err.Error(), "cost telemetry") {
+		t.Fatalf("error %v, outcome %+v", err, outcome)
+	}
+	if outcome.Exhausted != "" {
+		t.Fatalf("stopped telemetry was reported as exhausted: %+v", outcome)
+	}
+}
+
+func TestInteractiveCapStopsWhenTranscriptUsageOutrunsCost(t *testing.T) {
+	old := interactiveCostLag
+	interactiveCostLag = 150 * time.Millisecond
+	t.Cleanup(func() { interactiveCostLag = old })
+
+	dir, _ := fakeInteractiveClaude(t, "cost-then-usage")
+	spec := interactiveSpec(dir)
+	spec.MaxBudgetUSD = 1
+	spec.Timeout = 5 * time.Second
+	outcome, _, err := runInteractive(t, spec)
+	if err == nil || !strings.Contains(err.Error(), "cap") || !strings.Contains(err.Error(), "cost telemetry") {
+		t.Fatalf("error %v, outcome %+v", err, outcome)
+	}
+	if outcome.Exhausted != "" {
+		t.Fatalf("stopped telemetry was reported as exhausted: %+v", outcome)
+	}
+}
+
+func TestInteractiveCapSurvivesCostThatKeepsArriving(t *testing.T) {
+	old := interactiveCostLag
+	interactiveCostLag = 150 * time.Millisecond
+	t.Cleanup(func() { interactiveCostLag = old })
+
+	dir, _ := fakeInteractiveClaude(t, "cost-kept")
+	spec := interactiveSpec(dir)
+	spec.MaxBudgetUSD = 1
+	spec.Timeout = 10 * time.Second
+	outcome, _, err := runInteractive(t, spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if outcome.Exhausted != "" {
+		t.Fatalf("a below-cap session was reported as exhausted: %+v", outcome)
+	}
+	if outcome.Marker != harness.Done {
+		t.Fatalf("outcome %+v", outcome)
+	}
+}
+
+func TestInteractiveUncappedSessionIgnoresLostCost(t *testing.T) {
+	dir, _ := fakeInteractiveClaude(t, "cost-loss-done")
+	outcome, _, err := runInteractive(t, interactiveSpec(dir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if outcome.Marker != harness.Done {
+		t.Fatalf("outcome %+v", outcome)
+	}
+}
+
 func TestInteractiveManagedStatuslineRejectsACap(t *testing.T) {
 	dir, _ := fakeInteractiveClaude(t, "success")
 	managed := filepath.Join(dir, "managed-settings.json")
@@ -909,6 +990,32 @@ func fakeClaudeMain(scenario, dir string) int {
 	case "cap":
 		fakeSidechainAssistant(transcript, "u1", "m1", "Subagent work.")
 		_ = fakeStatus(pointer(1.5), pointer(80.0), pointer(40.0), true)
+	case "cost-then-window":
+		_ = fakeStatus(pointer(0.2), pointer(10.0), pointer(5.0), true)
+		_ = fakeStatus(nil, pointer(11.0), pointer(5.0), true)
+	case "cost-then-bad":
+		_ = fakeStatus(pointer(0.2), pointer(10.0), pointer(5.0), true)
+		_ = fakeForwardStatus(map[string]any{
+			"session_id": fakeSessionID,
+			"cost":       map[string]any{"total_cost_usd": "not-a-number"},
+		})
+	case "cost-then-usage":
+		_ = fakeStatus(pointer(0.2), pointer(10.0), pointer(5.0), true)
+		time.Sleep(100 * time.Millisecond)
+		fakeAssistant(transcript, "u1", "m1", "Working.")
+	case "cost-kept":
+		_ = fakeStatus(pointer(0.2), pointer(10.0), pointer(5.0), true)
+		fakeAssistant(transcript, "u1", "m1", "Working.")
+		for i := 0; i < 8; i++ {
+			time.Sleep(50 * time.Millisecond)
+			_ = fakeStatus(pointer(0.2+0.01*float64(i)), pointer(10.0), pointer(5.0), true)
+		}
+		fakeStop("Done.\n\nDONE", nil)
+	case "cost-loss-done":
+		_ = fakeStatus(pointer(0.2), pointer(10.0), pointer(5.0), true)
+		_ = fakeStatus(nil, pointer(11.0), pointer(5.0), true)
+		fakeAssistant(transcript, "u1", "m1", "Done.\n\nDONE")
+		fakeStop("Done.\n\nDONE", nil)
 	case "background":
 		fakeAssistant(transcript, "u1", "m1", "Working on it.")
 		fakeStop("Still working.", []map[string]any{{"id": "task-1", "type": "local_agent", "status": "running"}})

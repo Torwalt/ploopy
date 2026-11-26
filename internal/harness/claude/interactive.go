@@ -30,6 +30,11 @@ const (
 	interactiveTerminalTail   = 16 << 10
 )
 
+// interactiveCostLag is how long a capped session waits, after the transcript
+// reports usage, for a cost sample before treating telemetry as stopped. It is
+// a variable so tests can shorten the wait.
+var interactiveCostLag = 30 * time.Second
+
 // startInteractive chooses a genuine terminal session over the print transport.
 // It is a construction-time setting.
 func (h *Harness) startInteractive(ctx context.Context, spec harness.Spec) (harness.Session, error) {
@@ -107,6 +112,10 @@ func (h *Harness) startInteractive(ctx context.Context, spec harness.Spec) (harn
 	if statusline != nil {
 		s.wg.Add(1)
 		go s.watchStatus()
+	}
+	if spec.MaxBudgetUSD > 0 {
+		s.wg.Add(1)
+		go s.watchCostLag()
 	}
 	go s.reap()
 	return s, nil
@@ -224,10 +233,11 @@ type interactiveSession struct {
 	parent     context.Context
 	startedAt  time.Time
 
-	wg           sync.WaitGroup
-	exitOnce     sync.Once
-	exitedOnce   sync.Once
-	finishedOnce sync.Once
+	wg            sync.WaitGroup
+	exitOnce      sync.Once
+	exitedOnce    sync.Once
+	finishedOnce  sync.Once
+	telemetryOnce sync.Once
 
 	mu          sync.Mutex
 	terminal    []byte
@@ -245,6 +255,7 @@ type interactiveSession struct {
 	statusBudget   *harness.Budget
 	statusCost     float64
 	statusCostSeen bool
+	costPending    time.Time
 	capped         bool
 
 	transcriptMu sync.Mutex
@@ -339,17 +350,25 @@ func (s *interactiveSession) applyStatus(status Status) {
 	if status.HasCost {
 		s.statusCost = status.CostUSD
 		s.statusCostSeen = true
+		s.costPending = time.Time{}
 	}
 	crossed := s.capUSD > 0 && status.HasCost && status.CostUSD >= s.capUSD && !s.capped
 	if crossed {
 		s.capped = true
 		s.outcome.Exhausted = fmt.Sprintf("the session reached the spending cap of $%g ploopy set", s.capUSD)
 	}
+	// Once the cap has a first cost sample, the spend is only enforceable
+	// while cost keeps arriving. A sample without a cost, or one that could
+	// not be decoded, means the estimate stopped and the session must stop.
+	stopped := s.capUSD > 0 && s.statusCostSeen && !s.capped && (!status.HasCost || status.Unreadable)
 	budget := status.Budget
 	cost, hasCost := status.CostUSD, status.HasCost
 	s.mu.Unlock()
 
-	if crossed {
+	switch {
+	case stopped:
+		s.failCostTelemetry()
+	case crossed:
 		s.stopAtCap()
 	}
 	if budget != nil {
@@ -365,6 +384,65 @@ func (s *interactiveSession) applyStatus(status Status) {
 		case <-s.runCtx.Done():
 		}
 	}
+}
+
+// watchCostLag stops a capped session when transcript usage arrives but no
+// cost sample follows. Statusline observations themselves are checked in
+// applyStatus, so a long tool run without new usage does not trip this.
+func (s *interactiveSession) watchCostLag() {
+	defer s.wg.Done()
+	poll := interactiveCostLag / 4
+	if poll < 10*time.Millisecond {
+		poll = 10 * time.Millisecond
+	}
+	if poll > 250*time.Millisecond {
+		poll = 250 * time.Millisecond
+	}
+	ticker := time.NewTicker(poll)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-s.runCtx.Done():
+			return
+		case <-ticker.C:
+		}
+		s.mu.Lock()
+		pending := s.costPending
+		stopped := s.capUSD > 0 && s.statusCostSeen && !s.capped &&
+			!pending.IsZero() && time.Since(pending) >= interactiveCostLag
+		s.mu.Unlock()
+		if stopped {
+			s.failCostTelemetry()
+			return
+		}
+	}
+}
+
+// noteTranscriptUsage arms the cost deadline for a capped session that has
+// already seen a cost sample. The earliest unsatisfied usage is kept, so a
+// steady stream of requests cannot postpone the failure forever.
+func (s *interactiveSession) noteTranscriptUsage() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.capUSD <= 0 || !s.statusCostSeen || s.capped {
+		return
+	}
+	if s.costPending.IsZero() {
+		s.costPending = time.Now()
+	}
+}
+
+// failCostTelemetry stops the session the way the cap does, but without
+// claiming the cap was reached: the spend is unknown, not exhausted.
+func (s *interactiveSession) failCostTelemetry() {
+	s.telemetryOnce.Do(func() {
+		s.mu.Lock()
+		if s.failed == nil {
+			s.failed = fmt.Errorf("claude: the $%g spending cap could not be enforced: native cost telemetry stopped during the session", s.capUSD)
+		}
+		s.mu.Unlock()
+		s.stopAtCap()
+	})
 }
 
 // stopAtCap interrupts the turn, then asks Claude to leave. The stream can
@@ -551,6 +629,9 @@ func (s *interactiveSession) startTranscript(hook Hook) {
 	go func() {
 		defer s.wg.Done()
 		for event := range tr.Events() {
+			if event.Kind == harness.EventUsage {
+				s.noteTranscriptUsage()
+			}
 			select {
 			case s.events <- event:
 			case <-s.runCtx.Done():
