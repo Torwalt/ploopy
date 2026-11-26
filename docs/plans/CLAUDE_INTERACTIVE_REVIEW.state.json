@@ -99,6 +99,26 @@
         "reasoning": 59936,
         "cache_read": 6573952
       }
+    },
+    "1.6": {
+      "status": "landed",
+      "outcome": "done",
+      "date": "2026-11-26T21:14:10+01:00",
+      "agent": "opencode opencode-go/deepseek-v4.1-flash high",
+      "base": "1d345de49b9025be017c5a1231e77d283a04fd8f",
+      "attempts": 1,
+      "handover": "# Findings: unit 3.1 — Wire the flag and repository default through every session role\n\nReviewed: 3123f8d991f9..00c0a626ef66, 8 files. Steps: all done.\n\n## F1 — No test exercises the flag through the command dispatch, so removing the `applyTransport` call leaves the suite green\n\n- Class: gap\n- Confidence: high\n- Where: `cmd/ploopy/main.go:167` (the only `applyTransport` call), `cmd/ploopy/interactive_flag_test.go:64` (the precedence test calls the helper directly), `cmd/ploopy/interactive_flag_test.go:35-46` (the landing helper registers no transport flag), `cmd/ploopy/interactive_flag_test.go:184-207` (the detached test checks parsing only).\n- Situation: `ploopy run`, `ploopy review` or `ploopy land` is started with `--claude-interactive` or `--claude-interactive=false`.\n- Happens: The only test of flag precedence calls `applyTransport(cmd, e.harnesses)` directly rather than through `newRoot`/`Execute`. No test executes a session-starting command with the flag and reads the shared Claude adapter. Deleting the `applyTransport` call at `main.go:167`, or binding the flag to a different command than the one executed, keeps every test in `cmd/ploopy` green while the flag silently stops choosing the transport. `TestALandingRepairCarriesTheChosenTransport` is not a counterexample: its `landCommandFor` helper never registers `--claude-interactive`, so it only proves a file-derived value survives `chooseLander`.\n- Should: Add a command test that executes a session-starting command through the root with `--claude-interactive`, and with `--claude-interactive=false` over a true `[agents.claude] interactive`, then asserts the shared `*claude.Harness.Interactive`. The unit's goal is exposing the adapter through the flag and its *Done when* asks for command tests.\n- Test: none exists; this is the missing test.\n\nRequired: optional. The production wiring is present and correct — `applyTransport` runs in `PersistentPreRunE` before any adapter is used, and the helper-level precedence tests cover the logic — so this is a coverage hole in the unit's headline contract, not a current runtime defect.\n\n## What else was checked\n\nRead the full diff and the consumers of the resolved choice (`resolveSettings`, `toLoopAgent`, `lendingFromLeases`, `chooseLander`, `loop.recorded`). The absent/file/true/false precedence, explicit false over a true file, and the detached child all settle on the one shared `*claude.Harness`; primary non-Claude with Claude secondary/rescue, triage, lending and landing repair all obtain that same pointer from `e.harnesses`, and chained plans keep `chosenRun.interactive` through `overChosen`/`applyPlanSettings`. `config.Load` rejects `agents.\u003cnon-claude\u003e.interactive`. Print stays the default (`Interactive` is false on a fresh adapter), the flag is declared and documented on `run`/`review`/`land`, and no last-run field was added. The target worktree's `.ploopy.toml` is not re-read for the harness, as the handover records and as existing agent preferences behave; this is consistent with unit 3.2 also resolving from `e.cfg`.\n\nChecks: `go test ./cmd/ploopy`, `go vet ./cmd/ploopy ./internal/config`, and `gofmt -l` on the changed files are clean. `git status --short` is clean.",
+      "session_id": "ses_de68847d0ffeMwRHSJ8q3X3FML",
+      "cost_usd": 0.06884105400000003,
+      "harness": "opencode",
+      "elapsed_s": 446,
+      "session_s": 446,
+      "tokens": {
+        "input": 160081,
+        "output": 6330,
+        "reasoning": 42893,
+        "cache_read": 5098368
+      }
     }
   }
 }
