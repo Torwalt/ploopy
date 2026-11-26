@@ -78,10 +78,12 @@ ploopy run --detach --plan <plan> --agent <agent> <flags>
 Nobody answers a question in a detached window, so pass every choice as a flag
 or set it in `.ploopy.toml`: `--plan` is required, and `--agent` unless
 `[run]` names an agent and an effort. Add whatever the author asked for
-(`--model`, `--effort`, `--units`, `--until`, `--push`, …; `ploopy
-run --help` lists them). If the author did not say which agent and the
-repository does not set one, ask before starting. Run `ploopy lint` and
-`ploopy status` first. Start it from the main checkout:
+(`--model`, `--effort`, `--units`, `--until`, `--push`,
+`--claude-interactive`, …; `ploopy run --help` lists them). If the author did
+not say which agent and the repository does not set one, ask before starting.
+Keep Claude on the print transport unless the author asks otherwise; the
+repository default or an explicit `--claude-interactive=false` decides the
+rest. Run `ploopy lint` and `ploopy status` first. Start it from the main checkout:
 ploopy finds or makes the worktree itself. `ploopy review <plan> --detach`
 starts a review the same way. A plan, its reviews and its fix plans share one
 window; a window busy with something else is refused.
@@ -109,18 +111,18 @@ settings can replace a harness's lists with `[agents.claude]`, `[agents.codex]`
 or `[agents.opencode]`, each with `models = [...]` and `efforts = [...]`.
 Use the installed harness's model IDs; `opencode models` lists its IDs.
 Explicit plan and flag settings can still name other supported choices.
-`[agents.claude]` also takes `cache`: `"warm"` (the default) runs Claude with
-the five-minute prompt cache and keeps it warm; `"1h"` runs it with the hour's
-cache and no pings. Other values, and `cache` under another agent, are refused.
-A ping is a trivial side question (what `/btw` sends) that ploopy writes to the
-running session's stdin while a tool call outlasts the cache. Claude Code
-answers it from the cached prefix, which renews the cache; nothing enters the
-conversation. One goes out four minutes after the session's last request, if
-the tool could still be running well past the next expiry, at most 12 per real
-request. Warming stops for a session whose ping errors, gets no real answer or
-none within a minute. Claude Code reports a ping's tokens nowhere, so
-`ploopy report` shows the pings' count and estimated tokens apart from the
-totals: estimates, never counted as savings.
+`[agents.claude]` also takes `cache`, for print mode only: `"warm"` (the
+default) runs Claude with the five-minute prompt cache and keeps it warm;
+`"1h"` runs it with the hour's cache and no pings. Other values, and `cache`
+under another agent, are refused. A ping is a trivial side question (what
+`/btw` sends) that ploopy writes to the running session's stdin while a tool
+call outlasts the cache. Claude Code answers it from the cached prefix, which
+renews the cache; nothing enters the conversation. One goes out four minutes
+after the session's last request, if the tool could still be running well past
+the next expiry, at most 12 per real request. Warming stops for a session whose
+ping errors, gets no real answer or none within a minute. Claude Code reports a
+ping's tokens nowhere, so `ploopy report` shows the pings' count and estimated
+tokens apart from the totals: estimates, never counted as savings.
 
 DeepSeek Flash defaults to Go; select `deepseek/deepseek-flash` to use the API
 directly. On Go, a reported usage limit hands the unit's existing
@@ -140,6 +142,35 @@ Provider configuration and authentication belong to the harness.
 Claude and Codex still run only as selected or lent, keep their existing
 reserves, and have no API fallback by default. Existing leases retain their
 explicit model and effort.
+
+## Claude's transport
+
+Claude runs either as `claude -p` (print, the default) or as a genuine
+interactive terminal session.
+
+- Choose it with `--claude-interactive[=false]` on `run`, `review` or `land`,
+  `[agents.claude] interactive = true|false`, or the board's `t transport`
+  field. A flag wins over the file; absent both, print. The board and run
+  description show the effective mode.
+- The choice is settled at startup for every Claude session in the invocation:
+  primary, secondary, rescue, triage, a lent subscription, a chained review or
+  fix plan, and landing repair. A detached launch states it explicitly.
+  `ploopy adjust`, plan front matter and last-run settings cannot change it.
+- Interactive sessions need Linux or Darwin and Claude Code 2.1.287 or newer.
+  Ploopy checks `claude --version` and refuses an older CLI or missing hook
+  capability; it never silently falls back to print. Trust the checkout once
+  with `claude`, sign in with `claude auth login`, and start from a normal
+  shell. Ploopy does not answer trust, authentication, nesting or unknown
+  startup dialogs.
+- `--budget` and `--triage-budget` are enforced from Claude's native cost
+  telemetry, including subagents. Observation is asynchronous, so the session
+  can overshoot; the estimate is not an invoice. A managed status line, or lost
+  cost telemetry, makes a requested cap an error instead of an unenforced one.
+- Interactive mode ignores `cache`: prompt caching is left to Claude, and no
+  warming pings or control requests are sent.
+- Raw terminal output, lifecycle hooks and status-line observations are under
+  `.ploopy/<plan>/logs/`. Stats and `ploopy history` tag each session with its
+  transport; `ploopy report` and `ploopy replay` show it.
 
 ## Automation
 

@@ -285,6 +285,7 @@ func enter(dir string) error {
   ploopy lend ...
   ploopy
   ploopy review TOY
+  ploopy run --plan TOY --agent claude --effort high --units 1 --claude-interactive
 
 The fake claude, codex and opencode are in %s; all state stays in %s.
 `, dir, filepath.Join(dir, "scenario.toml"), filepath.Join(dir, "repo"),

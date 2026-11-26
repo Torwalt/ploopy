@@ -217,6 +217,7 @@ For example, these are the default choices, written explicitly in `.ploopy.toml`
 [agents.claude]
 models = ["sonnet", "opus"]
 efforts = ["high"]
+interactive = false
 
 [agents.codex]
 models = ["gpt-6.1-sol"]
@@ -237,26 +238,68 @@ the default routes; `fallbacks = {}` under `[agents.opencode]` disables the
 automatic API fallback. Routes have one fallback, with no chains or cycles.
 Existing leases keep the model and effort they were lent with.
 
-Claude sessions run with the five-minute prompt cache and ploopy keeps it
-warm. The hour's cache costs twice the input price to write, but a five-minute
-one expires during a long check and the whole context is then written again.
-While a tool call outlasts the cache, ploopy sends the running session a
-trivial side question, a *ping*, the way `/btw` does. Claude Code answers it
-from the cached prefix with its own login, and that read renews the cache; the
-call keeps running and nothing enters the conversation. A ping goes out once
-four minutes have passed since the session's last request, and only if the tool
-could still be running well past the next expiry. At most 12 follow one real
-request, the point where writing anew would have been as cheap. Warming stops
-for the session if a ping fails, gets no real answer or none within a minute.
+Print-mode Claude sessions run with the five-minute prompt cache and ploopy
+keeps it warm. The hour's cache costs twice the input price to write, but a
+five-minute one expires during a long check and the whole context is then
+written again. While a tool call outlasts the cache, ploopy sends the running
+session a trivial side question, a *ping*, the way `/btw` does. Claude Code
+answers it from the cached prefix with its own login, and that read renews the
+cache; the call keeps running and nothing enters the conversation. A ping goes
+out once four minutes have passed since the session's last request, and only if
+the tool could still be running well past the next expiry. At most 12 follow one
+real request, the point where writing anew would have been as cheap. Warming
+stops for the session if a ping fails, gets no real answer or none within a
+minute.
 
-`cache = "1h"` under `[agents.claude]` opts a repository out: an hour's cache
-and no pings. The default is `cache = "warm"`; no other value is accepted, and
-no other agent has the key.
+`cache = "1h"` under `[agents.claude]` opts a print-mode repository out: an
+hour's cache and no pings. The default is `cache = "warm"`; no other value is
+accepted, and no other agent has the key. Interactive mode ignores `cache` and
+leaves prompt caching to Claude.
 
 Claude Code reports neither a ping's tokens nor its cost. `ploopy report` shows
 the number of pings and the context they are estimated to have read, apart from
 the session totals; those figures are estimates, and the cache share counts only
 what the harness reported.
+
+**Interactive Claude sessions.** Claude can also run as a genuine terminal
+session instead of `claude -p`; print remains the default and stays available.
+- Choose it with `--claude-interactive` on `run`, `review` or `land`,
+  `interactive = true` under `[agents.claude]`, or the board's `t transport`
+  field. `--claude-interactive=false` forces print and survives a repository
+  default of true. The choice is a startup setting: the board and run
+  description show it, a detached launch carries it explicitly, and `ploopy
+  adjust`, plan front matter and last-run settings do not change it.
+- One choice covers every Claude session in the invocation: primary, secondary,
+  rescue, triage, a lent subscription, a chained review or fix plan, and landing
+  repair.
+- It runs the installed `claude` CLI unchanged on a native PTY (Linux or
+  Darwin). Ploopy was built against Claude Code 2.1.287; it checks
+  `claude --version` first and refuses an older CLI or missing hook capability
+  rather than falling back to print. Trust the checkout once with `claude`, sign
+  in with `claude auth login`, and start ploopy from a normal shell. It never
+  answers trust, authentication, nesting or unknown startup dialogs.
+- The work order goes in as an argument, or as bracketed paste for a large one
+  once the prompt is ready. Ploopy observes native hooks and the JSONL
+  transcript, not rendered screen text. A completed turn is not a landed unit:
+  git still decides. A turn with outstanding background work stays open.
+- `--budget` and `--triage-budget` are enforced from Claude's native status-line
+  cost estimate, including subagents. The stop is asynchronous, so a session
+  can overshoot the cap; the estimate is not a subscription invoice. A managed
+  status line, or one whose cost never arrives, makes a requested cap an error
+  rather than an unenforced setting. Print mode still passes
+  `--max-budget-usd`.
+- Logs are under `.ploopy/<plan>/logs/`: `<unit>-<attempt>.log` holds the raw
+  terminal bytes, `.hooks.jsonl` the lifecycle hooks, `.hooks.status.jsonl`
+  the status-line observations, and `.prompt` the work order. Claude's own
+  transcript is read, never rewritten.
+- Stats and `.git/ploopy/history.jsonl` tag each session with its `transport`
+  (`print` or `interactive`). `ploopy report`, `ploopy history` and `ploopy
+  replay` show it; older records and other harnesses omit it. The state file is
+  unchanged.
+- To compare the transports by hand, use the same model, effort and units on a
+  quiet account, run the same tasks once in each mode, and read the five-hour
+  and weekly windows separately. A slower depletion is what to measure, not a
+  promised result.
 
 ## Settings
 
@@ -309,7 +352,15 @@ go run ./dev/sandbox      # or: nix run .#sandbox
 ```
 
 A toy repository with fake `claude`, `codex` and `opencode`; edit its
-`scenario.toml` to change how sessions end.
+`scenario.toml` to change how sessions end. The fake `claude` also answers an
+interactive session over the real hook, transcript and status-line protocol:
+
+```sh
+ploopy run --plan TOY --agent claude --effort high --units 1 --claude-interactive
+```
+
+The sandbox keeps its hooks and transcripts under its own directory, so no
+real account or session is touched.
 
 ## Develop
 
