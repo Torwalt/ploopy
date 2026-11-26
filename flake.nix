@@ -36,7 +36,7 @@
           pname = "ploopy";
           inherit version;
           src = self;
-          vendorHash = "sha256-Jqt8NHrj4EMt57tq0muEKk9aVpw8nxEKXtLPA6vJ0To=";
+          vendorHash = "sha256-XIJ/3YMPju9FmiPaWTrVt9yPzLRVoVbrOzhadn/wBjE=";
           subPackages = [ "cmd/ploopy" ];
           # The loop's tests drive real git repositories in temporary
           # directories, and git refuses to run without a home.
