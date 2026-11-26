@@ -384,7 +384,7 @@ func (s *interactiveSession) sawOutput(chunk []byte) {
 	if !waiting {
 		return
 	}
-	if reason := startupDialog(text); reason != "" {
+	if reason := startupDialog(text, s.prompt); reason != "" {
 		s.fail(errors.New(reason))
 	}
 }
@@ -397,19 +397,40 @@ var (
 	otherDialog = regexp.MustCompile(`(?mi)(do you want to|press enter to continue|\(y/n\)|\[y/n\]|❯\s*\d+\.|^\s*\d+\.\s+(yes|no)\b|enter to (confirm|select))`)
 )
 
-func startupDialog(text string) string {
+// startupDialog names a startup screen in the terminal tail. A prompt can be
+// rendered before it is accepted, so a match that occurs in the work order is
+// the session's own prose, not a dialog. Such a match is ignored; a real dialog
+// that happens to share a phrase with the prompt fails at the deadline.
+func startupDialog(text, prompt string) string {
+	prompt = normalizeDialogText(prompt)
 	switch {
-	case trustDialog.MatchString(text):
+	case dialogMatch(trustDialog, text, prompt):
 		return "claude: Claude Code is waiting at its workspace trust dialog; open the repository with claude once and trust it before running ploopy interactively"
-	case authDialog.MatchString(text):
+	case dialogMatch(authDialog, text, prompt):
 		return "claude: Claude Code reported an authentication failure; sign in with `claude auth login` or fix its configured credentials"
-	case nestDialog.MatchString(text):
+	case dialogMatch(nestDialog, text, prompt):
 		return "claude: Claude Code refused to start inside another Claude Code session; unset its inherited nesting markers and start ploopy from a normal shell"
-	case otherDialog.MatchString(text):
+	case dialogMatch(otherDialog, text, prompt):
 		return "claude: Claude Code is showing a startup prompt ploopy will not answer for you; clear it with an interactive claude run first"
 	default:
 		return ""
 	}
+}
+
+func dialogMatch(pattern *regexp.Regexp, text, prompt string) bool {
+	for _, match := range pattern.FindAllString(text, -1) {
+		if !strings.Contains(prompt, normalizeDialogText(match)) {
+			return true
+		}
+	}
+	return false
+}
+
+func normalizeDialogText(text string) string {
+	text = strings.TrimSpace(text)
+	text = strings.TrimSpace(strings.TrimPrefix(text, "❯"))
+	text = strings.Join(strings.Fields(text), " ")
+	return strings.ToLower(text)
 }
 
 // supervise owns the native lifecycle: it supplies an oversized prompt, starts

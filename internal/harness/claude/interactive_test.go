@@ -337,6 +337,55 @@ func TestInteractiveUnknownDialogIsNotAnswered(t *testing.T) {
 	}
 }
 
+// A prompt can reach the terminal before UserPromptSubmit does. Its own
+// dialog-like prose must not be read as a startup prompt to refuse.
+func TestInteractivePromptTextIsNotAStartupDialog(t *testing.T) {
+	dir, _ := fakeInteractiveClaude(t, "prompt-echo")
+	spec := interactiveSpec(dir)
+	spec.Prompt = "Run the unit.\n\nDo you want to continue? (y/n)\ntrust this folder"
+
+	outcome, _, err := runInteractive(t, spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if outcome.Marker != harness.Done {
+		t.Fatalf("outcome %+v", outcome)
+	}
+}
+
+func TestInteractivePastedPromptTextIsNotAStartupDialog(t *testing.T) {
+	dir, _ := fakeInteractiveClaude(t, "prompt-echo")
+	spec := interactiveSpec(dir)
+	prompt := strings.Repeat("context line\n", 6000) +
+		"Do you want to continue? (y/n)\ntrust this folder\n"
+	spec.Prompt = prompt
+
+	outcome, _, err := runInteractive(t, spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if outcome.Marker != harness.Done {
+		t.Fatalf("outcome %+v", outcome)
+	}
+	pasted, err := os.ReadFile(filepath.Join(dir, "paste"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(pasted) != prompt {
+		t.Fatalf("pasted %d bytes, want %d", len(pasted), len(prompt))
+	}
+}
+
+func TestStartupDialogStillSeesADialogOutsideThePrompt(t *testing.T) {
+	prompt := "Do you want to continue? (y/n)"
+	if got := startupDialog("Do you want to continue? (y/n)\r\n", prompt); got != "" {
+		t.Fatalf("the prompt's own text was treated as a dialog: %q", got)
+	}
+	if got := startupDialog("Do you trust the files in this folder?\r\n", prompt); got == "" {
+		t.Fatal("a real trust dialog was ignored because of the prompt")
+	}
+}
+
 func TestInteractiveFinalMessageFallbackGivesTheMarker(t *testing.T) {
 	dir, _ := fakeInteractiveClaude(t, "fallback")
 	outcome, _, err := runInteractive(t, interactiveSpec(dir))
@@ -792,23 +841,23 @@ func fakeClaudeMain(scenario, dir string) int {
 	}
 
 	prompt := positionalPrompt(args)
-	if prompt != "" {
-		if err := fakeForward(map[string]any{
-			"hook_event_name": "UserPromptSubmit", "session_id": fakeSessionID, "prompt": prompt,
-		}); err != nil {
-			return 4
-		}
-	} else {
+	if prompt == "" {
 		pasted, ok := readBracketedPaste(os.Stdin)
 		if !ok {
 			return 5
 		}
 		_ = os.WriteFile(filepath.Join(dir, "paste"), []byte(pasted), 0o644)
-		if err := fakeForward(map[string]any{
-			"hook_event_name": "UserPromptSubmit", "session_id": fakeSessionID, "prompt": pasted,
-		}); err != nil {
-			return 4
-		}
+		prompt = pasted
+	}
+	if scenario == "prompt-echo" {
+		// The TUI renders the prompt before UserPromptSubmit reaches ploopy.
+		fmt.Print(prompt + "\r\n")
+		time.Sleep(300 * time.Millisecond)
+	}
+	if err := fakeForward(map[string]any{
+		"hook_event_name": "UserPromptSubmit", "session_id": fakeSessionID, "prompt": prompt,
+	}); err != nil {
+		return 4
 	}
 
 	transcript := os.Getenv(fakePathEnv)
