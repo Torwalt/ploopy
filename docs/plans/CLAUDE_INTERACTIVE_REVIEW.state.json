@@ -219,6 +219,30 @@
         "reasoning": 55120,
         "cache_read": 11435520
       }
+    },
+    "2.1": {
+      "status": "landed",
+      "outcome": "done",
+      "date": "2026-11-26T22:04:12+01:00",
+      "agent": "claude opus high",
+      "base": "cbaf9726066b8f9f41e9e0b0c69bfb41d44f3918",
+      "commits": [
+        "8b54aeb5f6bfc2a9a0ef8c7d894918bbc1952e5a Triage the interactive Claude review into fixes and follow-ups"
+      ],
+      "attempts": 1,
+      "handover": "# Handover 2.1 — Weigh the findings\n\n24 findings: 9 required (2 slips, 4 gaps, 3 design), 14 optional, 1 dropped.\n\n- Fix plan: docs/plans/CLAUDE_INTERACTIVE_FIXES.md, 8 units, lints clean.\n  D1 dialog matches from the prompt's own text are ignored (unit 1.3);\n  D2 single-dash tokens longer than two chars are refused in Spec.Extra (1.4);\n  D3 capped sessions stop with an error when cost telemetry stops (1.5).\n- Optional: docs/plans/CLAUDE_INTERACTIVE_FOLLOWUPS_06b7488af4ed.md (14 findings,\n  4.1 F1-F3 merged into one entry, plus the Before-window remainder of seams F1).\n- Dropped: 1.1 F1, the vendor hash was fixed by 1e676bc.\n- Promoted: 1.3 F2 (collector said optional) to required; the bound the code\n  states is not enforced.\n- Least sure: D3's 30 s lag and whether 2.1 F2 occurs with real Claude (the TUI\n  may collapse large pastes); unit 1.3 proves it with a failing fake test.\n  Unit 1.2's mechanism (non-blocking master under the poller) is a hint only.",
+      "session_id": "b295ab7b-2cd7-4a91-96b6-4cc2a096a8f5",
+      "cost_usd": 1.5807860000000002,
+      "harness": "claude",
+      "elapsed_s": 330,
+      "session_s": 330,
+      "tokens": {
+        "input": 60,
+        "output": 16883,
+        "reasoning": 14552,
+        "cache_read": 2286930,
+        "cache_write": 98892
+      }
     }
   }
 }
