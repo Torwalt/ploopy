@@ -139,7 +139,10 @@ func importHistory(ctx context.Context, e *env, path string) (int, error) {
 					Tokens: rec.Tokens, CostUSD: rec.CostUSD, After: rec.Budget, Degraded: rec.Degraded,
 					Pings: rec.Pings, PingTokens: rec.PingTokens,
 				}
-				if r.Harness == "claude" {
+				// An interactive Claude session's log is raw PTY output, not
+				// stream-json, so its stats record's own budget is the only
+				// usage window the import can keep.
+				if r.Harness == "claude" && r.Transport != harness.TransportInteractive {
 					r.Before, r.After = transcriptBudgets(filepath.Join(dir, "logs", rec.Stem+".log"), rec)
 				}
 				if err := history.Append(path, r); err != nil {

@@ -63,6 +63,41 @@ func TestTheHistoryImportsWhatTheCheckoutsHold(t *testing.T) {
 	}
 }
 
+// An interactive Claude session's log is raw PTY output, not stream-json: the
+// stats record's own budget is the only usage window the import can keep.
+func TestTheImportKeepsAnInteractiveClaudesBudget(t *testing.T) {
+	e, tree := worktreeRepo(t, nil)
+	dir := stats.Dir(tree, "PASS")
+	started := time.Date(2026, 10, 15, 10, 0, 0, 0, time.UTC)
+	budget := &harness.Budget{
+		At:      started.Add(5 * time.Minute),
+		Session: harness.Allowance{Used: 0.42},
+		Weekly:  harness.Allowance{Used: 0.17},
+	}
+	if err := stats.Append(dir, stats.Record{Kind: "session", Run: "r1", Unit: "1.1", Stem: "1.1-0",
+		Agent: "claude sonnet high", Transport: harness.TransportInteractive, Started: started,
+		Seconds: 300, CostUSD: 1, Verdict: "landed", Budget: budget}); err != nil {
+		t.Fatal(err)
+	}
+	write(t, dir, "logs/1.1-0.log", "\x1b[31mDo you want to proceed?\x1b[0m\r\n")
+
+	path := historyPath(context.Background(), e.root)
+	if _, err := importHistory(context.Background(), e, path); err != nil {
+		t.Fatal(err)
+	}
+	records, err := history.Load(path)
+	if err != nil || len(records) != 1 {
+		t.Fatalf("records %+v, error %v", records, err)
+	}
+	rec := records[0]
+	if rec.Before != nil {
+		t.Fatalf("Before %+v, want nil: the stats record holds no before sample", rec.Before)
+	}
+	if rec.After == nil || rec.After.Session.Used != 0.42 || rec.After.Weekly.Used != 0.17 {
+		t.Fatalf("After %+v, want the stats record's budget", rec.After)
+	}
+}
+
 // A plan closed since keeps the name the history knows it by, and two plans
 // whose runs started in the same second keep their own sessions.
 func TestTheImportKeepsPlansApart(t *testing.T) {
