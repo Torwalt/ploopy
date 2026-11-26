@@ -1,0 +1,28 @@
+{
+  "units": {
+    "1.1": {
+      "status": "landed",
+      "outcome": "done",
+      "date": "2026-11-26T22:08:33+01:00",
+      "agent": "opencode opencode-go/deepseek-v4.1-flash high",
+      "base": "87c0a2aa942229d1614c19f6ff91b3129713b0c2",
+      "commits": [
+        "3341ba1c5171a616de123f8480c002e1f55448c7 Close transcript events on every return and bound dropped records"
+      ],
+      "attempts": 1,
+      "handover": "# Handover — 1.1 transcript close and bounded drop\n\n**What landed**: commit `3341ba1` moves `defer close(t.events)` above the blank-path\ncheck in `Transcript.Follow`, so `Events()` closes on every return. Record\nassembly moved into a small `transcriptRecord` type whose `write` discards a\ndropped record's bytes as they arrive; `pending` is never larger than the bound.\n`transcriptMaxRecord` became a `var` so tests can shorten it (value unchanged).\n\n**Landmark drift**: none in the cited lines; `Follow` is now at\n`internal/harness/claude/transcript.go:179`, the new `transcriptRecord` at\n`:249`. `startTranscript` still rejects only `\"\"` (`interactive.go:506`); that is\noutside this unit and unchanged.\n\n**Deviations from the work order**: the \"pending stays within the bound\" assertion\nis a direct test of the `transcriptRecord` type rather than a `Follow`-level one,\nbecause `Follow` keeps its buffer local and the bound is not otherwise observable\nwithout test instrumentation. A separate `Follow`-driven test covers the drop\nnote and that the record after the newline still decodes. The bound was made a\nvar as the unit permits.\n\n**What the next session must know**: `transcriptRecord.write` intentionally\nreturns line slices that may alias the caller's read chunk; `Follow` decodes them\nbefore the next `Read`, so do not retain them beyond the call. A complete record\nthat arrives with its newline inside one read is still decoded even if it exceeds\nthe bound — only incomplete, no-newline records are capped, matching the unit's\nscope.\n\n**Open problems**: none. `go build -o /dev/null ./...`, `go vet ./...`,\n`gofmt -l .` and `go test ./...` are green.",
+      "session_id": "ses_de653aa92ffeC01ZZJLaJFqZBq",
+      "cost_usd": 0.02729508,
+      "harness": "opencode",
+      "elapsed_s": 260,
+      "session_s": 237,
+      "test_s": 23,
+      "tokens": {
+        "input": 63300,
+        "output": 5637,
+        "reasoning": 15569,
+        "cache_read": 1692160
+      }
+    }
+  }
+}
