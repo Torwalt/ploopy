@@ -1,7 +1,8 @@
 // Package claude drives Claude Code as one unattended session.
 //
-// Output is read as `stream-json`, so the outcome, cost and session identity
-// come from a structured result rather than from scraping a tail.
+// The print transport reads `stream-json`, so the outcome, cost and session
+// identity come from a structured result rather than from scraping a tail.
+// Interactive mode observes native hooks and the JSONL transcript instead.
 package claude
 
 import (
@@ -27,6 +28,9 @@ type Harness struct {
 	// Cache is the repository's choice of prompt cache: "" or CacheWarm for the
 	// five-minute cache kept warm, CacheHour for the hour's with no pings.
 	Cache string
+	// Interactive runs a genuine terminal session instead of `claude -p`. It is
+	// a construction-time choice; the print transport remains the default.
+	Interactive bool
 }
 
 // The values `[agents.claude] cache` takes.
@@ -55,9 +59,16 @@ func (*Harness) PeakWindows() []harness.Window { return nil }
 // windows only from inside one.
 func (*Harness) Budget(context.Context) (*harness.Budget, error) { return nil, nil }
 
-// Start runs one session. The prompt is the first line on stdin, which has no
-// size limit; stdin then stays open until the session's result.
+// Start runs one session. Print mode writes the prompt as the first stdin line,
+// which has no size limit; interactive mode supplies it on a real terminal.
 func (h *Harness) Start(ctx context.Context, spec harness.Spec) (harness.Session, error) {
+	if h.Interactive {
+		return h.startInteractive(ctx, spec)
+	}
+	return h.startPrint(ctx, spec)
+}
+
+func (h *Harness) startPrint(ctx context.Context, spec harness.Spec) (harness.Session, error) {
 	argv := []string{
 		"claude", "-p",
 		// stream-json refuses to run with --print unless --verbose is given.
