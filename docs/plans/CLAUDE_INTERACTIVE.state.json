@@ -106,6 +106,30 @@
         "reasoning": 49746,
         "cache_read": 5730816
       }
+    },
+    "2.2": {
+      "status": "landed",
+      "outcome": "done",
+      "date": "2026-11-26T19:20:02+01:00",
+      "agent": "opencode opencode-go/deepseek-v4.1-flash high",
+      "base": "a161f4d9f757f77adfac346fb0e40126d12b95cd",
+      "commits": [
+        "85ccfd23dcb1b3d7593513ad5bfa6bb4b71d2ed6 Enforce usage windows and spending caps interactively"
+      ],
+      "attempts": 1,
+      "handover": "# Unit 2.2 handover\n\n## What landed\n\n- `85ccfd2` adds native statusline telemetry to the interactive Claude adapter.\n  A `ploopy statusline` wrapper forwards the observation to the session's\n  private collector and then runs the author's existing status line, if any.\n- Interactive sessions now record `BudgetBefore`/`Budget` from statusline\n  `rate_limits`, `CostUSD` from its native estimate, and enforce\n  `Spec.MaxBudgetUSD` by stopping with `Outcome.Exhausted`.\n- A requested cap stops with an explicit error when native cost telemetry never\n  arrives or is malformed; a managed status line, which cannot be replaced,\n  rejects a cap before launch.\n- Statusline observations are persisted to `\u003csession\u003e.hooks.status.jsonl`,\n  beside the hook JSONL, never inside it.\n- Tests cover exact/unknown resets, baseline/no-baseline windows, high windows\n  on a successful final turn, StopFailure limits, cap crossing with subagent\n  usage, cap capability rejection, lost/malformed cost, an existing author\n  status line, a hung author command, and no interactive cache warming.\n\n## Landmark drift\n\n- `claude.go`'s `hookSettings` is now a thin wrapper over `settingsDocument`;\n  `interactiveSettings` adds the composed `statusLine` to the same additive\n  settings document.\n- `validateInteractive` no longer rejects `Spec.MaxBudgetUSD`; the cap is\n  handled by `interactiveStatusline`, `applyStatus` and `finish`.\n- `HookCollector` now accepts a second observation kind from the same private\n  socket, with its own `NextStatus` stream and log file.\n\n## Deviations from the work order\n\n- A managed `statusLine` is treated as unoverridable: a requested cap is refused\n  before launch rather than silently unenforced. With no cap it is left intact\n  and the outcome says telemetry is unknown.\n- Unreadable author status line settings are left untouched. Without a cap the\n  run continues degraded; with a cap it fails as an unsupported combination.\n- The author command travels in `PLOOPY_STATUSLINE_COMMAND`, not in a shell\n  command spliced by the adapter. The wrapper still executes that command with\n  `sh -c`, bounded by a 2 s timeout and a 64 KiB output cap.\n- Statusline cost is treated as the native session estimate, including\n  subagents; token counts remain transcript-only and window percentages remain\n  separate in `harness.Budget`.\n\n## What the next session must know\n\n- `ploopy statusline` is dispatched before cobra, like `hook` and `guard`; it\n  needs no repository. It uses the same `PLOOPY_HOOK_ENDPOINT`/`TOKEN` isolation.\n- The first status sample is `BudgetBefore` only if it arrives before\n  `UserPromptSubmit`. Never use the first post-request sample as a baseline.\n- Cap crossing can arrive after a request or near Stop. It sends Ctrl-C then\n  asks Claude to exit; overshoot is asynchronous and the estimate is not an\n  invoice.\n- Cap telemetry failure makes `Session.Wait` return an error, not `Exhausted`.\n  Cancellation/timeout still take precedence over that error.\n- Tests use `PLOOPY_TEST_CLAUDE_*`; `TestMain` also serves `statusline` for the\n  composed wrapper. A hung user command test temporarily shortens\n  `statuslineUserTimeout`.\n- Print mode and its `warmer` are unchanged; interactive still creates no\n  warmer and sends no control_request.\n- Transport metadata (`transport` on outcome/stats/history) is still stage 3,\n  not part of this unit.\n\n## Open problems\n\n- No live paid interactive run was made: whether Claude Code passes the\n  adapter's PLOOPY_* env through to statusline commands, and whether workspace\n  trust is required before statusline execution, remain unverified in practice.\n- Managed status line precedence is inferred from the installed binary's\n  settings resolver. Default managed paths are checked; a managed directory's\n  contents beyond the named file are not enumerated.\n- Project status line settings are read from `\u003cdir\u003e/.claude`, not from parent\n  directories, and managed/user settings beyond the standard locations are not\n  searched.\n- Only Linux was run here; the Darwin managed-settings default is untested.",
+      "session_id": "ses_de6f86e15ffet0tkFYu5c12z2i",
+      "cost_usd": 0.14337776399999994,
+      "harness": "opencode",
+      "elapsed_s": 948,
+      "session_s": 928,
+      "test_s": 19,
+      "tokens": {
+        "input": 285370,
+        "output": 27525,
+        "reasoning": 49970,
+        "cache_read": 18025088
+      }
     }
   }
 }
