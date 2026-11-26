@@ -202,6 +202,30 @@
         "reasoning": 18073,
         "cache_read": 8202368
       }
+    },
+    "4.1": {
+      "status": "landed",
+      "outcome": "done",
+      "date": "2026-11-26T19:57:53+01:00",
+      "agent": "opencode opencode-go/deepseek-v4.1-flash high",
+      "base": "33d5ba336ca6f015f64b5bb11a6a972b4af7f79f",
+      "commits": [
+        "596671c368d07507a4ecc8109e34de6afdb6ba1d Exercise interactive sessions through the fake agent"
+      ],
+      "attempts": 1,
+      "handover": "# Unit 4.1 handover\n\n## What landed\n\n- `596671c Exercise interactive sessions through the fake agent`\n  - `dev/fakeagent` can now answer as an interactive Claude: it reports the\n    tested version, emits SessionStart/UserPromptSubmit/Stop/StopFailure over\n    the private hook endpoint, writes a native JSONL transcript, sends a\n    statusline observation and reads positional or bracketed-paste prompts.\n  - `Scenario` gained `hold = \"before-stop\" | \"after-stop\"` so a session can\n    stay alive after (or before) its turn for deterministic timeout and\n    cancellation tests.\n  - `dev/fakeagent/interactive_test.go` drives the real Claude interactive\n    adapter through the real loop over temporary git repositories: clean\n    landing, false DONE, limit wait, limit reroute to a secondary, completed\n    turn at cancellation, cut-off turn as interrupted, timeout and\n    unenforceable cap. A concurrent-session test proves logs/hooks/transcripts\n    and process trees stay separate.\n\n## Landmark drift\n\n- None of the named landmarks moved. New files: `dev/fakeagent/interactive.go`\n  and `dev/fakeagent/interactive_test.go`; `dev/fakeagent/main.go` gained the\n  version and interactive branches; `dev/fakeagent/scenario.go` gained `Hold`.\n\n## Deviations from the work order\n\n- The fake forwards hooks with `claude.ForwardHook`/`ForwardStatus` directly\n  instead of executing the `--settings` hook commands. Tests run under a Go\n  test binary, whose argv cannot serve `ploopy hook`, so executing the commands\n  would test the wrong executable. The wire protocol is the real one.\n- Interactive detection is “named `claude`, no print/output-format flag, stdin\n  is a terminal”, not an exact argv match, so the manual sandbox path works.\n- A `before-stop` hold does not consume scenario state; a cut-off turn should\n  not spend usage, and this keeps two concurrent held sessions from racing on\n  `state.json`.\n- Limit-wait tests use `limit-unknown` for a deterministic `LimitWait`; reset\n  parsing is already covered by adapter tests.\n\n## What the next session must know\n\n- `dev/fakeagent` now needs `claude.TestedClaudeVersion` to answer\n  `--version`; keep it in step with the adapter’s minimum version.\n- Marker files live in `PLOOPY_SANDBOX`: `pid-\u003csession\u003e`, `hold-\u003csession\u003e`,\n  `stopped-\u003csession\u003e`, and `transcripts/\u003csession\u003e.jsonl`. Tests assert only for\n  their own session suffix.\n- The integration suite is in `dev/fakeagent`, not `internal/loop`, because its\n  TestMain already builds the fake CLI. It imports `internal/loop`; do not move\n  the build or make the tests depend on `dev/sandbox`.\n- The sandbox can exercise the feature by hand now: `ploopy run\n  --claude-interactive ...` with the fake `claude` on PATH. No `dev/sandbox`\n  change was needed.\n- `go build -o /dev/null ./...`, `go vet ./...`, `gofmt -l .`,\n  `go test ./...`, `go test -race ./dev/fakeagent ./internal/harness/...\n  ./internal/loop`, and `nix flake check` all passed before the commit.\n\n## Open problems\n\n- The concurrent-session test checks that the surviving session’s process is\n  alive after the other is cancelled; descendant tree killing itself remains\n  covered by the PTY tests rather than spawning a child in this fixture.\n- No live Claude credentials or tmux were used, as intended. The fake bypasses\n  user statusline composition by forwarding status directly.\n- Stage 4.2 still owns user-facing documentation of the fake interactive\n  sandbox path, supported versions, caps, cache and mode-tagged history.",
+      "session_id": "ses_de6d146d9ffe3mkTIeECCX0lA6",
+      "cost_usd": 0.085063794,
+      "harness": "opencode",
+      "elapsed_s": 653,
+      "session_s": 611,
+      "test_s": 41,
+      "tokens": {
+        "input": 177891,
+        "output": 16735,
+        "reasoning": 32875,
+        "cache_read": 9538048
+      }
     }
   }
 }
