@@ -1,0 +1,39 @@
+{
+  "units": {
+    "1.1": {
+      "status": "landed",
+      "outcome": "done",
+      "date": "2026-11-26T18:27:08+01:00",
+      "agent": "opencode opencode-go/deepseek-v4.1-flash high",
+      "base": "c80d9ba66737df327c26e2597b9b7bc9d30751a4",
+      "commits": [
+        "da9b2a1af3a03f0f84a6410428346c772b8abb92 Add a native PTY process primitive"
+      ],
+      "attempts": 1,
+      "handover": "# Unit 1.1 handover\n\n## What landed\n\n- `da9b2a1 Add a native PTY process primitive`\n  - New `internal/harness/pty.go`: `StartPTY`/`PTY` runs argv directly on a\n    pseudo-terminal, as session leader with `Setsid`/`Setctty`, explicit\n    `TERM` and window size, raw `Read`/`Write`, `Resize`, `PID`, idempotent\n    `Wait`/`Kill`/`Close`, timeout (`exit 124`) and context cancellation.\n  - `Read` maps master `EIO` to `io.EOF` and writes each chunk verbatim to\n    `PTYOptions.LogPath` when set. `Kill` sends SIGTERM to the whole process\n    group, polls the group, then SIGKILLs after `Grace` (default 5s) and closes\n    the master, which also releases a reader blocked on a descendant's tty.\n  - New `internal/harness/pty_test.go`: real PTY fixtures cover isatty on\n    fds 0/1/2, multiline/Unicode byte fidelity plus raw log, prompt data not\n    interpreted by a shell, cancellation of a TERM-ignoring tree, timeout,\n    a descendant outliving its parent until `Kill`, blocked-reader release and\n    idempotent `Wait`.\n  - `github.com/creack/pty v1.1.24` added as a direct dependency (already in\n    `go.sum` transitively); `flake.nix` vendor hash updated.\n- Existing `internal/harness/proc.go` and its print path are untouched.\n\n## Landmark drift\n\nNone. `proc.go`, `harness.go`, `go.mod` and `flake.nix` are where the unit\nexpected.\n\n## Deviations from the work order\n\n- Used a dedicated `PTY` type instead of extending the line-oriented `Proc`,\n  as the unit allowed.\n- Added a configurable `Grace` in `PTYOptions` (default 5s) so tests can force\n  SIGKILL escalation quickly. It is not read from any existing constant.\n- `go mod tidy` reclassified the stale direct `golang.org/x/sys` requirement\n  to indirect. No source change depends on this.\n\n## What the next session must know\n\n- The PTY primitive is not wired into the Claude adapter; print remains the\n  default path. Build the interactive session on `harness.StartPTY`.\n- A caller must continuously drain `Read`; the terminal backpressures the child\n  otherwise. `Read` is the only path that appends to the raw log.\n- `Wait` reaps only the session leader. Descendants can keep the tty open, so\n  call `Kill` and/or `Close` to release blocked readers and clean the tree.\n- Cancellation and timeout are separate: timeout sets the `Wait` bool and exit\n  124; cancellation does not.\n- Test helpers skip on non-Linux/Darwin or when `sh`, `stty` or `head` is\n  missing. Locally `go test ./...` ran them; `nix buildGoModule` only checks\n  `cmd/ploopy` because of `subPackages`, so PTY tests are not in the Nix check.\n- The rescue's OpenCode startup issue did not recur; no data or auth was\n  touched.\n\n## Open problems\n\nNone known. Later units still need readiness detection, hooks/transcript\nobservation, bracketed paste, budget monitoring and the interactive transport\nchoice.",
+      "session_id": "ses_de722411fffeFMsjpjXGlE3dCt",
+      "cost_usd": 0.036347124,
+      "harness": "opencode",
+      "elapsed_s": 1052,
+      "session_s": 495,
+      "verify_s": 1,
+      "test_s": 22,
+      "tokens": {
+        "input": 72458,
+        "output": 10117,
+        "reasoning": 22900,
+        "cache_read": 1889408
+      },
+      "rescues": [
+        {
+          "trigger": "transient",
+          "verdict": "retry",
+          "agent": "codex gpt-6.1-sol high",
+          "reason": "OpenCode database startup failure prevented all three attempts from reaching unit work.",
+          "report": "## Diagnosis\n\nRETRY: OpenCode failed during startup, outside unit 1.1's work order. All three attempt logs (`logs/1.1-0.log`, `logs/1.1-1.log`, `logs/1.1-2.log`, relative to `.ploopy/claude_interactive/`) contain only:\n\n```\nError: Unexpected error\n\nDatabase is not empty and has no session table\n```\n\nThe run's stats record exit 1 after approximately 0.77, 0.63 and 0.67 seconds respectively, with no session identity, tool activity, usage or final marker. Two 120-second backoffs did not clear the failure. There is no evidence that the unit was attempted.\n\nThe installed executable resolves to `/nix/store/8jkr6v3i3pclsnv43fqx67y13pa8yi4k-opencode-1.19.4/bin/opencode`; `nix/opencode.nix` pins 1.19.4. A read-only, immutable SQLite schema inspection of `/home/ada/.local/share/opencode/opencode.db` found a nonempty database containing `session_v2`, `session_message` and `session_inbox`, but no `session` table. This is consistent with an incompatible local database schema at OpenCode startup. A separate `opencode-stable.db` exists and its main database contains `session`; this does not establish that it is compatible with 1.19.4 or safe to substitute. The immutable inspection did not include pending WAL contents. No database contents or settings were changed, and recovery has not been verified.\n\nHEAD remains `c80d9ba66737df327c26e2597b9b7bc9d30751a4`. `git log --oneline c80d9ba66737df327c26e2597b9b7bc9d30751a4..HEAD` and `git status --porcelain=v1 --untracked-files=all` were empty. No unit handover, verify result or test result was recorded. Setup and preflight were recorded as passed; `logs/preflight.verify` is empty. There is no implementation or check failure to diagnose, and no unresolved PTY design decision caused the stop.\n\n## Next attempt\n\nThe previous sessions never reached implementation. Treat their exit statuses as an OpenCode startup/database failure, not as evidence against the work order. The repeatable startup issue must be resolved in the execution environment before an unchanged retry can be expected to run; waiting alone has not helped. Preserve the existing OpenCode databases and credentials. Do not delete, replace or migrate user data as part of unit 1.1, or broaden this unit into an OpenCode repair. If execution is relaunched with a compatible, isolated data environment, retain the required OpenCode Go model and existing authentication/configuration.\n\nOnce the harness starts successfully, begin unit 1.1 from the unchanged base. There is no previous implementation or handover to resume. This rescue made no implementation decision and performed no repair.\n",
+          "date": "2026-11-26T18:00:50+01:00"
+        }
+      ]
+    }
+  }
+}
