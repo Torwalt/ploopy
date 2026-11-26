@@ -170,6 +170,30 @@
         "reasoning": 7543,
         "cache_read": 1319168
       }
+    },
+    "1.8": {
+      "status": "landed",
+      "outcome": "done",
+      "date": "2026-11-26T22:33:04+01:00",
+      "agent": "opencode opencode-go/deepseek-v4.1-flash high",
+      "base": "bcaca83b6a47cacf4588cb77fbfcfca942f97a94",
+      "commits": [
+        "947ec9501c01aa0eb5be008387fbf630665863e3 Keep an interactive session's recorded usage window on import"
+      ],
+      "attempts": 1,
+      "handover": "# Handover — 1.8 Keep the recorded windows when importing an interactive Claude session\n\n**What landed**: `947ec95` makes `importHistory` skip the transcript budget\nread for a Claude record whose `Transport` is `interactive`, so the record keeps\nthe `After: rec.Budget` it was built with and `Before` stays nil. Print records\n(and old records with no transport) still read both windows from their log.\n\n**Landmark drift**: none. `importHistory` and `transcriptBudgets` are still in\n`cmd/ploopy/history.go` (the guard is now around `:142-147`).\n\n**Deviations from the work order**: none. The condition is the literal\ntransport, not harness-only, so an interactive record with an empty transport\nwould still be read from the log — but interactive sessions always stamp the\nfield.\n\n**What the next session must know**: the new test\n`TestTheImportKeepsAnInteractiveClaudesBudget` in `cmd/ploopy/night_test.go`\nwrites ANSI bytes to `logs/\u003cstem\u003e.log` and asserts `After` equals the stats\nbudget with `Before` nil; it fails on the old code with `After \u003cnil\u003e`.\n`TestTheHistoryImportsWhatTheCheckoutsHold` still covers the print path.\nAll required checks (`go build`, `go vet`, empty `gofmt -l`, `go test ./...`)\nare green. `nix flake check` was not run.\n\n**Open problems**: none known.",
+      "session_id": "ses_de63a9398ffebW1jo5j2eLHRUu",
+      "cost_usd": 0.008517264,
+      "harness": "opencode",
+      "elapsed_s": 87,
+      "session_s": 63,
+      "test_s": 23,
+      "tokens": {
+        "input": 34240,
+        "output": 2676,
+        "reasoning": 674,
+        "cache_read": 457088
+      }
     }
   }
 }
