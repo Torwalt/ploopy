@@ -179,6 +179,26 @@
         "reasoning": 62954,
         "cache_read": 4678784
       }
+    },
+    "1.10": {
+      "status": "landed",
+      "outcome": "done",
+      "date": "2026-11-26T21:47:37+01:00",
+      "agent": "opencode opencode-go/deepseek-v4.1-flash high",
+      "base": "ff7543af4b09d913d7564d6f5248456d3877848c",
+      "attempts": 1,
+      "handover": "# Findings: unit 4.2 — Document the supported feature and verify packaging\n\nReviewed: a79ca8a8a34d..35b1076166b1, 3 files. Steps: all done.\n\nNo findings. I checked hardest that the README and ploopy skill claims match real behaviour — selection precedence and explicit `=false`, role scope, the 2.1.287 check, startup diagnostics, cap telemetry, print-only cache warming, log filenames, and transport-tagged report/history/replay — by reading the adapter, config, loop and board code, running the documented sandbox command and `report`/`replay`/`history` against a throwaway sandbox, and rerunning build, vet, gofmt, `go test ./...` and `nix flake check`.",
+      "session_id": "ses_de668095fffele91w8Wb7jxPQO",
+      "cost_usd": 0.05308169999999999,
+      "harness": "opencode",
+      "elapsed_s": 339,
+      "session_s": 339,
+      "tokens": {
+        "input": 122906,
+        "output": 7091,
+        "reasoning": 23660,
+        "cache_read": 5398400
+      }
     }
   }
 }
