@@ -154,6 +154,30 @@
         "reasoning": 13409,
         "cache_read": 5845760
       }
+    },
+    "3.2": {
+      "status": "landed",
+      "outcome": "done",
+      "date": "2026-11-26T19:39:16+01:00",
+      "agent": "opencode opencode-go/deepseek-v4.1-flash high",
+      "base": "8ca13768913bcbd4b2c301e57732bb59cf4845ed",
+      "commits": [
+        "ddd6c6b77d0bd0bbfd8fb2e365211ab49a2c3d2a Offer the Claude transport in interactive selection"
+      ],
+      "attempts": 1,
+      "handover": "# Unit 3.2 handover\n\n## What landed\n\n- `ddd6c6b Offer the Claude transport in interactive selection`\n  - Run/review boards gained a `t transport` field (print/interactive) in the\n    Run column. A `--claude-interactive` flag locks it, `[agents.claude]\n    interactive` prefills it with `from .ploopy.toml`, and print is the\n    editable default.\n  - `settingsBoard.read` writes the board's value onto the shared Claude\n    adapter before `resolveSettings`, so primary, secondary, rescue, triage,\n    lending and chained sessions all use one choice. `chosenRun.interactive`\n    and detached launch arguments already carried it.\n  - The field is offered on every run/review board because Claude is a role\n    every harness choice can later reach; it is deliberately absent from the\n    `adjust` board. It is not added to `runSettings`, `control.Settings` or\n    last-run JSON.\n  - `chooseLander` resolves the same flag/file/default for a Claude repair and\n    asks for it interactively (when unlocked) after the agent is settled.\n  - Run output appends `, claude print` / `, claude interactive` when Claude is\n    the primary, secondary, rescue or a lent subscription. No saving is claimed.\n  - New tests in `cmd/ploopy/transport_selection_test.go` cover primary and\n    auxiliary Claude, role switches, both file values with source, locked flag\n    true/false, adjust exclusion, board-to-detached launch and run output.\n\n## Landmark drift\n\n- None in the named files. `settingsBoard` gained `transport`; `given` did not\n  gain a transport bool (its `sources`/`fileValues` maps carry provenance).\n- New helpers: `transportSetting`, `resolveTransportSetting`,\n  `transportName`, `transportChoices`, `showsTransport`,\n  `applyTransportChoice`, `setClaudeInteractive`, `askTransport`,\n  `transportTitle`, `transportSuffix`, `chosenUsesClaude`, `lendingUsesClaude`.\n- `landCommandFor` test helper now registers `--claude-interactive`.\n\n## Deviations from the work order\n\n- `showsTransport` returns true whenever the Claude adapter is in the harness\n  set, rather than only when a currently selected role is Claude. The unit asks\n  for the choice to survive later role changes; Claude can always become a\n  role on these boards. A harness set without Claude hides the field.\n- Landing asks the transport as a second small form rather than folding it into\n  `askAgent`; this keeps the existing `askAgent` signature intact.\n- No README update: stage 4.2 owns documenting the flag, file default and scope.\n\n## What the next session must know\n\n- The board's value is applied in `read()`, so any future path that resolves\n  settings must call `read()` or set the shared adapter itself. `resolveSettings`\n  still reads `claudeInteractive(e.harnesses)`.\n- File provenance on the board works because `givenSettings` calls\n  `resolveTransportSetting` and records the file value with `g.fromFile`. A\n  board built without `givenSettings` (e.g. `liveRun` tests) relies on the\n  adapter already carrying the value.\n- `--claude-interactive=false` remains authoritative over a true file in both\n  the board and landing paths.\n- Checks run green: build, vet, gofmt, `go test ./...`, `nix flake check`.\n\n## Open problems\n\n- No live terminal run was made; the PTY adapter's trust/auth and hook behavior\n  remain unexercised here, as earlier units noted.\n- The transport is shown on an opencode-only board because a role can switch to\n  Claude; if that proves noisy, gate it on any editable role that can choose\n  Claude rather than on the adapter's presence.\n- Documentation of the flag, file key and scope remains for 4.2.",
+      "session_id": "ses_de6e4c88affed51QK6eK8lj0eK",
+      "cost_usd": 0.08528527200000002,
+      "harness": "opencode",
+      "elapsed_s": 814,
+      "session_s": 785,
+      "test_s": 28,
+      "tokens": {
+        "input": 174988,
+        "output": 17927,
+        "reasoning": 33871,
+        "cache_read": 9319424
+      }
     }
   }
 }
