@@ -452,6 +452,47 @@ func TestInteractiveCancellationStopsPromptly(t *testing.T) {
 	}
 }
 
+func TestInteractiveCancellationReleasesABackpressuredPaste(t *testing.T) {
+	dir, _ := fakeInteractiveClaude(t, "no-read")
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	spec := interactiveSpec(dir)
+	// Far beyond both the argument limit and the terminal's input buffer, so a
+	// child that never reads leaves the paste parked in Write.
+	spec.Prompt = strings.Repeat("x", 64<<20)
+	session, err := interactiveHarness().Start(ctx, spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitForFileWithin(t, filepath.Join(dir, "ready"), 10*time.Second)
+	time.Sleep(2 * time.Second)
+
+	cancel()
+	start := time.Now()
+	stopped := make(chan struct{})
+	go func() {
+		for range session.Events() {
+		}
+		close(stopped)
+	}()
+	select {
+	case <-stopped:
+	case <-time.After(10 * time.Second):
+		t.Fatal("cancellation did not release the blocked paste")
+	}
+	outcome, err := session.Wait()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if time.Since(start) > 10*time.Second {
+		t.Fatal("cancellation did not stop the session")
+	}
+	if outcome.Marker != harness.None || outcome.TimedOut || outcome.Exit == 0 {
+		t.Fatalf("cancelled outcome %+v", outcome)
+	}
+}
+
 func TestInteractiveRejectsPrintAndConflictingFlags(t *testing.T) {
 	for _, extra := range [][]string{
 		{"-p"},
@@ -745,6 +786,9 @@ func fakeClaudeMain(scenario, dir string) int {
 			return 8
 		}
 		_ = os.WriteFile(filepath.Join(dir, "statusline.out"), []byte(output), 0o644)
+	case "no-read":
+		time.Sleep(60 * time.Second)
+		return 0
 	}
 
 	prompt := positionalPrompt(args)

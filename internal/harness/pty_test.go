@@ -313,6 +313,45 @@ func TestPTYCloseUnblocksAReader(t *testing.T) {
 	p.Wait()
 }
 
+func TestPTYCloseUnblocksAWriter(t *testing.T) {
+	requirePTY(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	p := startTestPTY(t, ctx, []string{"sh", "-c", `exec sleep 60`}, PTYOptions{Grace: 100 * time.Millisecond})
+
+	// The child never reads, and nothing drains the terminal, so a write far
+	// beyond the terminal's input buffer parks with most bytes undelivered.
+	payload := make([]byte, 64<<20)
+	written := make(chan error, 1)
+	go func() {
+		_, err := p.Write(payload)
+		written <- err
+	}()
+	time.Sleep(time.Second)
+	select {
+	case err := <-written:
+		t.Fatalf("the write returned before Close: %v", err)
+	default:
+	}
+
+	start := time.Now()
+	if err := p.Close(); err != nil {
+		t.Fatalf("close: %v", err)
+	}
+	select {
+	case err := <-written:
+		if err == nil {
+			t.Fatal("a released write returned without an error")
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("Close did not release a blocked write")
+	}
+	if elapsed := time.Since(start); elapsed > 5*time.Second {
+		t.Fatalf("Close took %s to release a blocked write", elapsed)
+	}
+}
+
 func TestPTYWaitIsIdempotent(t *testing.T) {
 	requirePTY(t)
 	ctx, cancel := context.WithCancel(context.Background())

@@ -11,6 +11,7 @@ import (
 	"sync"
 	"syscall"
 	"time"
+	"unsafe"
 
 	"github.com/creack/pty"
 )
@@ -101,6 +102,20 @@ func StartPTY(ctx context.Context, argv []string, opts PTYOptions) (*PTY, error)
 		}
 		return nil, err
 	}
+	// pty.StartWithSize takes the master's descriptor through ioctl, which
+	// leaves it blocking. Take it back on a fresh descriptor registered with
+	// the runtime poller so Close can interrupt an in-flight Read or Write.
+	polled, err := pollableMaster(master)
+	if err != nil {
+		_ = master.Close()
+		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+		_ = cmd.Wait()
+		if log != nil {
+			log.Close()
+		}
+		return nil, err
+	}
+	master = polled
 
 	grace := opts.Grace
 	if grace <= 0 {
@@ -158,7 +173,53 @@ func (p *PTY) Resize(rows, cols uint16) error {
 	if rows == 0 || cols == 0 {
 		return fmt.Errorf("harness: invalid terminal size %dx%d", cols, rows)
 	}
-	return pty.Setsize(p.master, &pty.Winsize{Rows: rows, Cols: cols})
+	return setWinsize(p.master, &pty.Winsize{Rows: rows, Cols: cols})
+}
+
+// setWinsize takes the descriptor through SyscallConn rather than Fd: Fd would
+// put the pollable master back into blocking mode, and a blocked Write would
+// outlive Close again.
+func setWinsize(master *os.File, ws *pty.Winsize) error {
+	conn, err := master.SyscallConn()
+	if err != nil {
+		return err
+	}
+	var errno syscall.Errno
+	if err := conn.Control(func(fd uintptr) {
+		_, _, errno = syscall.Syscall(syscall.SYS_IOCTL, fd, uintptr(syscall.TIOCSWINSZ), uintptr(unsafe.Pointer(ws)))
+	}); err != nil {
+		return err
+	}
+	if errno != 0 {
+		return errno
+	}
+	return nil
+}
+
+// pollableMaster replaces a blocking master with a duplicate of the same
+// terminal registered on the runtime poller. Closing the returned file makes a
+// pending Read or Write return instead of leaving it in the kernel.
+func pollableMaster(master *os.File) (*os.File, error) {
+	fd, err := syscall.Dup(int(master.Fd()))
+	if err != nil {
+		return nil, err
+	}
+	// NewFile only registers an existing descriptor with the runtime poller
+	// when it is already non-blocking.
+	if err := syscall.SetNonblock(fd, true); err != nil {
+		_ = syscall.Close(fd)
+		return nil, err
+	}
+	polled := os.NewFile(uintptr(fd), master.Name())
+	if polled == nil {
+		_ = syscall.Close(fd)
+		return nil, errors.New("harness: could not take over the terminal master")
+	}
+	if err := master.Close(); err != nil {
+		_ = polled.Close()
+		return nil, err
+	}
+	return polled, nil
 }
 
 // PID is the child's process id, which is also its process group id.
@@ -230,8 +291,7 @@ func (p *PTY) terminate(pgid int) {
 }
 
 // Close closes the terminal and its log. It is safe to call more than once,
-// and it unblocks a Read waiting on the terminal. It does not wait for an
-// in-flight Write, which the close itself releases.
+// and it releases a Read or Write waiting on the terminal.
 func (p *PTY) Close() error {
 	var err error
 	p.closeOnce.Do(func() {
