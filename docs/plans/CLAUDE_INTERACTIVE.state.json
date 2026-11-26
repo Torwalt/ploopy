@@ -58,6 +58,30 @@
         "reasoning": 30309,
         "cache_read": 7200896
       }
+    },
+    "1.3": {
+      "status": "landed",
+      "outcome": "done",
+      "date": "2026-11-26T18:49:35+01:00",
+      "agent": "opencode opencode-go/deepseek-v4.1-flash high",
+      "base": "8b0ba30179883c011ff781c66c3860c71524144b",
+      "commits": [
+        "8421a52e606fbe81fdbe42bfe1b7cd14c2aacf56 Decode native Claude transcripts into session events"
+      ],
+      "attempts": 1,
+      "handover": "# Unit 1.3 handover\n\n## What landed\n\n- `8421a52` adds `internal/harness/claude/transcript.go`: an incremental\n  reader/decoder for Claude Code's native JSONL transcript. `NewTranscript`\n  takes a path (from hook data) and optional session ID; `Follow(ctx)` tails\n  the file, waiting for delayed creation and partial records, and emits\n  `harness.Event`s for text, tool use, tool completion and running token usage.\n- `Tokens`, `Said`/`Text`, `Final`, `Notes` and `Close` expose the accumulated\n  state to the eventual interactive adapter. `TranscriptPath([]Hook)` resolves\n  the path from a SessionStart hook without reconstructing Claude's cwd encoding.\n- Tests cover delayed creation, split/large Unicode records, repeated message\n  usage, tool timing, subagents, compaction replay, malformed/unknown records,\n  incomplete trailing records, final-write fallback, foreign sessions,\n  cancellation at EOF and cancellation under event backpressure.\n- Print stream-json parsing and all existing tests are untouched.\n\n## Landmark drift\n\n- None in the code named by the work order. `session.read`/`session.result`\n  remain the print path. The native transcript schema was read from local\n  2.1.287 transcripts: one API response is several records sharing\n  `message.id`/`requestId` and differing by `apiBlockIndex`, each repeating the\n  same usage.\n\n## Deviations from the work order\n\n- Kept the decoder standalone rather than adding it to `session`, because 2.1\n  owns adapter integration.\n- Added an optional session-ID check that ignores and notes records naming\n  another session; a transcript path should already isolate this.\n- No new log file: the transcript is read-only. The durable hook JSONL from 1.2\n  and the raw PTY log from 1.1 remain the log sources.\n\n## What the next session must know\n\n- Intended use in 2.1: take `hook.TranscriptPath` (or\n  `TranscriptPath(collector.Accepted())`), construct `NewTranscript`, run\n  `Follow(ctx)` in a goroutine, drain `Events()`, call `Final(stop.LastAssistant)`\n  when Stop arrives, then cancel after the drain/grace. Merge `Notes()` into\n  `Outcome.Degraded`, and use `Tokens()`, `Text()` for outcome/marker fallback.\n- Dedupe is per reader instance: record UUID, message/request ID for usage,\n  tool ID for tool blocks, and message ID + `apiBlockIndex` for others. Compaction\n  preserves original UUIDs/message IDs, so replayed history is skipped. Sidechain\n  usage is counted once; there is no native cumulative total to reconcile here.\n- User records may carry prompt text as a string, so string content is not a\n  decode failure. Assistant text marked `isCompactSummary` or\n  `isVisibleInTranscriptOnly`, and user compaction summaries, are not emitted.\n- Tool durations come from native `timestamp` fields; missing timestamps fall\n  back to read time. Events are sent only after the state lock is released, so a\n  consumer may call `Tokens`/`Said` while following.\n- `Follow` returns `ctx.Err()` on cancellation, nil on `Close`, and closes\n  `Events()`. `Close` neither waits nor closes the channel itself.\n- Only newline-terminated records decode. A complete JSON record without a final\n  newline is held until the newline arrives; `Final` covers a Stop message that\n  never reaches the transcript. A pending record over 64 MiB is dropped with a\n  degradation note.\n- `Final` appends to the retained text and suppresses a later identical\n  transcript text block; it does not itself emit an `EventText`.\n\n## Open problems\n\n- Not integrated into an adapter yet; 2.1 remains.\n- Native cost/statusline/rate-limit parsing is not in this reader (2.2).\n- If Claude ever flushes a final record without a trailing newline, 2.1 must add\n  a flush path or rely on the hook's `LastAssistant` fallback.\n\nDONE",
+      "session_id": "ses_de70fbb7fffejd5ThpYSdrRO4B",
+      "cost_usd": 0.07850886599999998,
+      "harness": "opencode",
+      "elapsed_s": 648,
+      "session_s": 626,
+      "test_s": 21,
+      "tokens": {
+        "input": 160623,
+        "output": 17480,
+        "reasoning": 41277,
+        "cache_read": 6387072
+      }
     }
   }
 }
