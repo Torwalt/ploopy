@@ -146,6 +146,30 @@
         "reasoning": 3585,
         "cache_read": 478848
       }
+    },
+    "1.7": {
+      "status": "landed",
+      "outcome": "done",
+      "date": "2026-11-26T22:31:37+01:00",
+      "agent": "opencode opencode-go/deepseek-v4.1-flash high",
+      "base": "6cbf08bdfcecde8d4bc745914570756a85cbd187",
+      "commits": [
+        "a9cdeac48a5ae8ffe061a1276d17ce050b75a713 Name the Claude transport when a plan unit runs Claude"
+      ],
+      "attempts": 1,
+      "handover": "# Handover — 1.7 Name the transport when a plan unit runs Claude\n\n**What landed**: `a9cdeac` makes the run line's Claude transport suffix consult\nthe plan as well as the primary, secondary and rescue agents. `planUsesClaude`\nchecks every unit's own `Agent:` field, so a `ploopy review` whose triage (or\ndirect-review) unit runs Claude now prints `, claude interactive` or\n`, claude print` even when the primary is opencode. Lending is unchanged.\n\n**Landmark drift**: none of substance. `transportSuffix` and `chosenUsesClaude`\nare still at the same place in `cmd/ploopy/run.go` (now around `:631-656`) but\nboth take a `*plan.Plan` in addition to `chosenRun`.\n\n**Deviations from the work order**: none. The plan is passed to the suffix\nbuilder rather than storing unit information on `chosenRun`, which keeps the\nplan fact at the one place that renders the line.\n\n**What the next session must know**: the check looks at the literal unit field\n`Agent: claude`; the primary/secondary/rescue checks remain in\n`chosenUsesClaude`. Chained/follow-up plans build their own line when their own\n`runOnce` starts, so a separate ordinary plan with a later Claude review does\nnot pre-announce that review's transport. The new test\n`TestTheRunOutputNamesClaudeAUnitBrings` was shown to fail with the plan clause\nremoved.\n\n**Open problems**: none known. The required checks\n(`go build -o /dev/null ./...`, `go vet ./...`, empty `gofmt -l .`,\n`go test ./...`) are green. `nix flake check` was not run; this unit's checks did\nnot require it.",
+      "session_id": "ses_de63ce726ffeSMy2N304wmOMhC",
+      "cost_usd": 0.019971954000000004,
+      "harness": "opencode",
+      "elapsed_s": 152,
+      "session_s": 129,
+      "test_s": 23,
+      "tokens": {
+        "input": 59363,
+        "output": 4307,
+        "reasoning": 7543,
+        "cache_read": 1319168
+      }
     }
   }
 }
