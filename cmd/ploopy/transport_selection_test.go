@@ -278,7 +278,7 @@ func TestTheRunOutputNamesTheClaudeTransportWithoutAPromise(t *testing.T) {
 		{"no Claude", chosenRun{agent: loop.Agent{Harness: e.harnesses.Get("opencode")}}, "", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			got := transportSuffix(tc.chosen)
+			got := transportSuffix(tc.chosen, nil)
 			if got != tc.want {
 				t.Fatalf("the run says %q, want %q", got, tc.want)
 			}
@@ -292,6 +292,25 @@ func TestTheRunOutputNamesTheClaudeTransportWithoutAPromise(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestTheRunOutputNamesClaudeAUnitBrings(t *testing.T) {
+	e := boardEnv(t)
+	opencode := loop.Agent{Harness: e.harnesses.Get("opencode")}
+	chosen := chosenRun{agent: opencode, interactive: true}
+
+	review := plan.Parse("---\nagent: opencode\n---\n\n## Stage 1 — Collect\n\n"+
+		"### 1.1 Weigh the findings\n\nReview: triage\nAgent: claude\nModel: opus\nEffort: high\n\n"+
+		"**Goal:** weigh them.\n", "docs/plans/PASS_REVIEW.md")
+	if got := transportSuffix(chosen, review); got != ", claude interactive" {
+		t.Fatalf("the run says %q, want the Claude unit's transport", got)
+	}
+
+	plain := plan.Parse("---\nagent: opencode\n---\n\n## Stage 1 — Build\n\n"+
+		"### 1.1 Build it\n\n**Goal:** build.\n", "docs/plans/PASS.md")
+	if got := transportSuffix(chosen, plain); got != "" {
+		t.Fatalf("a run without Claude in any role says %q", got)
 	}
 }
 

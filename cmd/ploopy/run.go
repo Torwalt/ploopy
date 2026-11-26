@@ -376,7 +376,7 @@ func runOnce(ctx context.Context, cmd *cobra.Command, e *env, f *runFlags, chose
 		return nil, err
 	}
 
-	transport := transportSuffix(pick)
+	transport := transportSuffix(pick, p)
 	if transport == "" && lendingUsesClaude(opts.Lending) {
 		transport = ", claude " + transportName(pick.interactive)
 	}
@@ -630,17 +630,31 @@ func pushSuffix(push bool) string {
 
 // transportSuffix names the transport the run's Claude sessions use. It says
 // nothing about what that transport is expected to save.
-func transportSuffix(c chosenRun) string {
-	if !chosenUsesClaude(c) {
+func transportSuffix(c chosenRun, p *plan.Plan) string {
+	if !chosenUsesClaude(c, p) {
 		return ""
 	}
 	return ", claude " + transportName(c.interactive)
 }
 
-func chosenUsesClaude(c chosenRun) bool {
+func chosenUsesClaude(c chosenRun, p *plan.Plan) bool {
 	return c.agent.Harness != nil && c.agent.Harness.Name() == "claude" ||
 		c.secondary != nil && c.secondary.Harness.Name() == "claude" ||
-		c.rescue != nil && c.rescue.Harness.Name() == "claude"
+		c.rescue != nil && c.rescue.Harness.Name() == "claude" ||
+		planUsesClaude(p)
+}
+
+// planUsesClaude reports whether a unit names Claude for itself.
+func planUsesClaude(p *plan.Plan) bool {
+	if p == nil {
+		return false
+	}
+	for _, u := range p.Units {
+		if strings.TrimSpace(u.Fields["Agent"]) == "claude" {
+			return true
+		}
+	}
+	return false
 }
 
 // lendingUsesClaude reports whether a lent Claude subscription may take a
