@@ -98,6 +98,30 @@
         "reasoning": 3465,
         "cache_read": 686336
       }
+    },
+    "1.5": {
+      "status": "landed",
+      "outcome": "done",
+      "date": "2026-11-26T22:27:21+01:00",
+      "agent": "opencode opencode-go/deepseek-v4.1-flash high",
+      "base": "195762aa6c8f718db0a18a9e73064ef4ef0d451e",
+      "commits": [
+        "58b935327451cd7d17be2d8627c9cd780171b0a5 Stop capped interactive sessions when cost telemetry stops"
+      ],
+      "attempts": 1,
+      "handover": "# Handover — 1.5 Stop a capped session whose cost telemetry stops during work\n\n**What landed**: commit `58b9353`. A capped interactive session now treats cost\ntelemetry as stopped once a first cost sample has been seen: a later statusline\nobservation with no cost, or one that cannot be decoded, stops it immediately;\nand transcript usage with no following cost sample stops it after\n`interactiveCostLag` (30 s, shortened by tests). Stopping uses the cap path\n(Ctrl-C then the bounded exit), `Wait` returns an explicit \"spending cap could\nnot be enforced: native cost telemetry stopped\" error, and `Outcome.Exhausted`\nstays empty. The existing no-cost-sample-at-all error is unchanged.\n\n**Landmark drift**: none of substance. `applyStatus` is now at\n`internal/harness/claude/interactive.go:339`; the new deadline watcher,\n`noteTranscriptUsage` and `failCostTelemetry` follow it at `:392`, `:424` and\n`:437`. `finish` is at `:733`. `recordStatus` is at\n`internal/harness/claude/statusline.go:294`.\n\n**Deviations from the work order**: D3's \"cannot be decoded\" case is surfaced by\ngiving `Status` an `Unreadable` flag. `recordStatus` used to refuse a malformed\ndocument outright; it now notes it, queues an `Unreadable` status tied to the\ncollector's private session token, and replies accepted. This is what lets the\nsession see that a first cost sample was followed by broken telemetry, as D3\nrequires.\n\n**What the next session must know**: the 30 s lag is a variable\n(`interactiveCostLag`), not a constant, so tests can shorten it; do not turn it\nback into a const. The deadline is armed only by transcript usage after a cost\nsample has been seen, and is not re-armed by further usage, so a continuous\nstream of requests cannot postpone the failure forever. Any cost sample clears\nthe pending deadline. A long tool run with no new usage never arms it. The new\nwatcher goroutine exists only when `MaxBudgetUSD \u003e 0`.\n\nVerification: the three new failure tests were run against a tree built from\n`HEAD` before this commit (with only the `interactiveCostLag` variable added so\nthe test file compiled); all three failed with a 5 s timeout and nil error. With\nthe change they pass, as do the below-cap healthy and uncapped loss tests.\n`go test -race` for the cap tests, `go build -o /dev/null ./...`, `go vet ./...`,\n`test -z \"$(gofmt -l .)\"` and `go test ./...` are green. `nix flake check` was\nnot run; this unit's checks did not require it.\n\n**Open problems**: none known. A malformed statusline document loses its rate\nlimit windows as well as its cost, which is acceptable because the session is\nstopping anyway.",
+      "session_id": "ses_de6434f04ffefwAPbyqUV3fYAj",
+      "cost_usd": 0.04005616199999999,
+      "harness": "opencode",
+      "elapsed_s": 316,
+      "session_s": 292,
+      "test_s": 24,
+      "tokens": {
+        "input": 93771,
+        "output": 8756,
+        "reasoning": 19078,
+        "cache_read": 3096704
+      }
     }
   }
 }
