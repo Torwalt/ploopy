@@ -49,22 +49,30 @@ func (h *Harness) startInteractive(ctx context.Context, spec harness.Spec) (harn
 	if err := CheckHookSupport(ctx); err != nil {
 		return nil, err
 	}
+	statusline, userStatusline, telemetryNote, err := interactiveStatusline(spec)
+	if err != nil {
+		return nil, err
+	}
 	collector, err := NewHookCollector(HookOptions{SessionID: id, LogPath: hookLogPath(spec.LogPath)})
 	if err != nil {
 		return nil, err
 	}
-	settings := hookSettings(collector)
+	settings := interactiveSettings(collector, statusline)
 	if settings == "" {
 		collector.Close()
 		return nil, errors.New("claude: could not install the lifecycle hooks interactive mode needs")
 	}
 	argv := interactiveArgv(spec, id, settings)
+	env := collector.Env()
+	if userStatusline != nil {
+		env = append(env, StatuslineCommandEnv+"="+userStatusline.Command)
+	}
 
 	runCtx, cancel := context.WithCancel(ctx)
 	paste := len(spec.Prompt) > maxPromptArgument
 	proc, err := harness.StartPTY(runCtx, argv, harness.PTYOptions{
 		Dir:     spec.Dir,
-		Env:     collector.Env(),
+		Env:     env,
 		LogPath: spec.LogPath,
 		Timeout: spec.Timeout,
 		Grace:   interactiveKillGrace,
@@ -76,34 +84,70 @@ func (h *Harness) startInteractive(ctx context.Context, spec harness.Spec) (harn
 	}
 
 	s := &interactiveSession{
-		proc:       proc,
-		collector:  collector,
-		id:         id,
-		prompt:     spec.Prompt,
-		paste:      paste,
-		events:     make(chan harness.Event, 64),
-		done:       make(chan struct{}),
-		exited:     make(chan struct{}),
-		supervised: make(chan struct{}),
-		readerDone: make(chan struct{}),
-		runCtx:     runCtx,
-		cancel:     cancel,
-		parent:     ctx,
-		startedAt:  time.Now(),
+		proc:          proc,
+		collector:     collector,
+		id:            id,
+		prompt:        spec.Prompt,
+		paste:         paste,
+		events:        make(chan harness.Event, 64),
+		done:          make(chan struct{}),
+		exited:        make(chan struct{}),
+		supervised:    make(chan struct{}),
+		readerDone:    make(chan struct{}),
+		runCtx:        runCtx,
+		cancel:        cancel,
+		parent:        ctx,
+		startedAt:     time.Now(),
+		capUSD:        spec.MaxBudgetUSD,
+		telemetryNote: telemetryNote,
 	}
 	s.wg.Add(1)
 	go s.readTerminal()
 	go s.supervise()
+	if statusline != nil {
+		s.wg.Add(1)
+		go s.watchStatus()
+	}
 	go s.reap()
 	return s, nil
 }
 
-// validateInteractive refuses settings that would start another transport, a
-// different session, or a cap this transport cannot yet enforce.
-func validateInteractive(spec harness.Spec) error {
-	if spec.MaxBudgetUSD > 0 {
-		return errors.New("claude: --max-budget-usd is not available in interactive mode; run without a spending cap")
+// interactiveStatusline decides how native cost and usage telemetry is
+// collected. A managed status line cannot be replaced, so a requested cap is
+// refused rather than silently left unenforced.
+func interactiveStatusline(spec harness.Spec) (collector, user *statuslineSetting, note string, err error) {
+	managed, err := managedStatusline()
+	if err != nil {
+		return unreadableStatusline(spec, "Claude's managed status line", err)
 	}
+	if managed != nil {
+		if spec.MaxBudgetUSD > 0 {
+			return nil, nil, "", fmt.Errorf("claude: a $%g spending cap needs native cost telemetry, but a managed status line takes precedence over ploopy's collector; run without the cap or remove the managed statusLine", spec.MaxBudgetUSD)
+		}
+		return nil, nil, "Claude's managed status line takes precedence; native cost and usage windows are unknown", nil
+	}
+	user, err = existingStatusline(spec.Dir)
+	if err != nil {
+		return unreadableStatusline(spec, "Claude's status line settings", err)
+	}
+	if user == nil {
+		return &statuslineSetting{}, nil, "", nil
+	}
+	return user, user, "", nil
+}
+
+// unreadableStatusline leaves an existing status line untouched and says the
+// measurement is unavailable. A cap, which cannot be left unenforced, stops.
+func unreadableStatusline(spec harness.Spec, what string, cause error) (collector, user *statuslineSetting, note string, err error) {
+	if spec.MaxBudgetUSD > 0 {
+		return nil, nil, "", fmt.Errorf("claude: a $%g spending cap needs native cost telemetry: %w", spec.MaxBudgetUSD, cause)
+	}
+	return nil, nil, what + " could not be read, so native cost and usage windows are unknown: " + cause.Error(), nil
+}
+
+// validateInteractive refuses settings that would start another transport or a
+// different session. A spending cap is handled by the adapter's telemetry.
+func validateInteractive(spec harness.Spec) error {
 	for _, arg := range spec.Extra {
 		name := arg
 		if i := strings.IndexByte(name, '='); i >= 0 {
@@ -189,6 +233,14 @@ type interactiveSession struct {
 	stopFailure *Hook
 	failed      error
 
+	capUSD         float64
+	telemetryNote  string
+	statusBefore   *harness.Budget
+	statusBudget   *harness.Budget
+	statusCost     float64
+	statusCostSeen bool
+	capped         bool
+
 	transcriptMu sync.Mutex
 	transcript   *Transcript
 
@@ -252,6 +304,68 @@ func (s *interactiveSession) readTerminal() {
 			return
 		}
 	}
+}
+
+// watchStatus applies the native statusline observations: subscription
+// windows, the native cost estimate, and the cap the author asked for.
+func (s *interactiveSession) watchStatus() {
+	defer s.wg.Done()
+	for {
+		status, ok := s.collector.NextStatus(s.runCtx)
+		if !ok {
+			return
+		}
+		s.applyStatus(status)
+	}
+}
+
+func (s *interactiveSession) applyStatus(status Status) {
+	s.mu.Lock()
+	// A sample taken before the prompt was handed over is a real before
+	// observation. The first sample after it is not: it may already include
+	// the request's consumption.
+	if status.Budget != nil {
+		if !s.accepted && s.statusBefore == nil {
+			s.statusBefore = status.Budget
+		}
+		s.statusBudget = status.Budget
+	}
+	if status.HasCost {
+		s.statusCost = status.CostUSD
+		s.statusCostSeen = true
+	}
+	crossed := s.capUSD > 0 && status.HasCost && status.CostUSD >= s.capUSD && !s.capped
+	if crossed {
+		s.capped = true
+		s.outcome.Exhausted = fmt.Sprintf("the session reached the spending cap of $%g ploopy set", s.capUSD)
+	}
+	budget := status.Budget
+	cost, hasCost := status.CostUSD, status.HasCost
+	s.mu.Unlock()
+
+	if crossed {
+		s.stopAtCap()
+	}
+	if budget != nil {
+		select {
+		case s.events <- harness.Event{Kind: harness.EventBudget, Budget: budget}:
+		case <-s.runCtx.Done():
+			return
+		}
+	}
+	if hasCost {
+		select {
+		case s.events <- harness.Event{Kind: harness.EventUsage, CostUSD: cost}:
+		case <-s.runCtx.Done():
+		}
+	}
+}
+
+// stopAtCap interrupts the turn, then asks Claude to leave. The stream can
+// overshoot between requests; the native estimate is not an invoice.
+func (s *interactiveSession) stopAtCap() {
+	_, _ = s.proc.Write([]byte{0x03})
+	s.requestExit()
 }
 
 // sawOutput keeps a bounded tail for readiness and startup-dialog recognition.
@@ -520,7 +634,19 @@ func (s *interactiveSession) finish() {
 		accepted := s.accepted
 		started := s.sessionSeen
 		forced := s.forced
+		before := s.statusBefore
+		budget := s.statusBudget
+		cost := s.statusCost
+		costSeen := s.statusCostSeen
+		capped := s.capped
+		telemetryNote := s.telemetryNote
 		s.mu.Unlock()
+
+		s.outcome.BudgetBefore = before
+		s.outcome.Budget = budget
+		if costSeen {
+			s.outcome.CostUSD = cost
+		}
 
 		tr := s.transcriptReader()
 		if tr != nil {
@@ -543,6 +669,15 @@ func (s *interactiveSession) finish() {
 		if stopFailure != nil {
 			s.applyFailure(*stopFailure)
 		}
+		if capped {
+			s.outcome.Marker, s.outcome.Reason = harness.None, ""
+		}
+		if telemetryNote != "" {
+			s.outcome.Degraded = append(s.outcome.Degraded, telemetryNote)
+		}
+		if failure == nil && s.capUSD > 0 && !costSeen && !s.timedOut && s.parent.Err() == nil {
+			failure = fmt.Errorf("claude: the $%g spending cap could not be enforced: native cost telemetry was unavailable", s.capUSD)
+		}
 		if failure == nil && !started && s.parent.Err() == nil && !s.timedOut {
 			s.outcome.Degraded = append(s.outcome.Degraded, "Claude never reported SessionStart: interactive lifecycle hooks were not observed")
 		}
@@ -556,7 +691,7 @@ func (s *interactiveSession) finish() {
 		if failure == nil && started && s.outcome.Marker != harness.None && s.outcome.Tokens == (harness.Tokens{}) {
 			s.outcome.Degraded = append(s.outcome.Degraded, "the transcript reported no token usage")
 		}
-		if failure == nil && started && s.outcome.CostUSD <= 0 {
+		if failure == nil && started && !costSeen {
 			s.outcome.Degraded = append(s.outcome.Degraded, "interactive mode did not report cost, so the spend is unknown")
 		}
 		if failure != nil && s.parent.Err() == nil {

@@ -201,6 +201,17 @@ func hookSettings(collectors ...*HookCollector) string {
 	if len(collectors) > 0 {
 		collector = collectors[0]
 	}
+	return settingsDocument(collector, nil)
+}
+
+// interactiveSettings adds the statusline collector to the same additive
+// settings document as the lifecycle hooks. The user's status line, when there
+// is one, is composed into the wrapper rather than discarded.
+func interactiveSettings(collector *HookCollector, statusline *statuslineSetting) string {
+	return settingsDocument(collector, statusline)
+}
+
+func settingsDocument(collector *HookCollector, statusline *statuslineSetting) string {
 	self, err := os.Executable()
 	if err != nil {
 		return ""
@@ -219,7 +230,14 @@ func hookSettings(collectors ...*HookCollector) string {
 			}}
 		}
 	}
-	encoded, err := json.Marshal(map[string]any{"hooks": hooks})
+	document := map[string]any{"hooks": hooks}
+	if statusline != nil {
+		composed := *statusline
+		composed.Type = "command"
+		composed.Command = shellCommand(self, "statusline")
+		document["statusLine"] = composed
+	}
+	encoded, err := json.Marshal(document)
 	if err != nil {
 		return ""
 	}

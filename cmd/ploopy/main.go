@@ -46,6 +46,8 @@ func main() {
 			os.Exit(runGuard())
 		case "hook":
 			os.Exit(runHook())
+		case "statusline":
+			os.Exit(runStatusline())
 		}
 	}
 
@@ -184,6 +186,7 @@ func newRoot(e *env) *cobra.Command {
 		newPoweroff(),
 		guardCommand(),
 		hookCommand(),
+		statuslineCommand(),
 	)
 	return root
 }

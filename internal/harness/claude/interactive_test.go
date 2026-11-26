@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -27,9 +28,93 @@ const (
 	fakeSessionEnv  = "PLOOPY_TEST_CLAUDE_SESSION"
 	fakePathEnv     = "PLOOPY_TEST_CLAUDE_TRANSCRIPT"
 	fakeSessionID   = "3d9f0d3e-6f39-4d20-8b5c-4a86b6d3a8f1"
+
+	fakeSessionReset = int64(1893456000)
+	fakeWeeklyReset  = int64(1894060800)
 )
 
+func pointer[T any](value T) *T { return &value }
+
+// fakeStatus forwards one native statusline observation the way the installed
+// status line command would.
+func fakeStatus(cost *float64, session, weekly *float64, resets bool) error {
+	event := map[string]any{"session_id": fakeSessionID}
+	if cost != nil {
+		event["cost"] = map[string]any{"total_cost_usd": *cost}
+	}
+	if session != nil || weekly != nil {
+		limits := map[string]any{}
+		if session != nil {
+			window := map[string]any{"used_percentage": *session}
+			if resets {
+				window["resets_at"] = fakeSessionReset
+			}
+			limits["five_hour"] = window
+		}
+		if weekly != nil {
+			window := map[string]any{"used_percentage": *weekly}
+			if resets {
+				window["resets_at"] = fakeWeeklyReset
+			}
+			limits["seven_day"] = window
+		}
+		event["rate_limits"] = limits
+	}
+	return fakeForwardStatus(event)
+}
+
+func fakeForwardStatus(event map[string]any) error {
+	raw, err := json.Marshal(event)
+	if err != nil {
+		return err
+	}
+	return ForwardStatus(os.Getenv(HookEndpointEnv), os.Getenv(HookTokenEnv), raw)
+}
+
+// fakeComposedStatusline runs the statusLine command the adapter installed in
+// --settings, exactly as Claude Code would, with an observation on stdin.
+func fakeComposedStatusline(args []string, event map[string]any) (string, error) {
+	settings := settingsArgument(args)
+	var document struct {
+		StatusLine struct {
+			Command string `json:"command"`
+		} `json:"statusLine"`
+	}
+	if err := json.Unmarshal([]byte(settings), &document); err != nil {
+		return "", err
+	}
+	if strings.TrimSpace(document.StatusLine.Command) == "" {
+		return "", fmt.Errorf("interactive settings carry no status line command")
+	}
+	raw, err := json.Marshal(event)
+	if err != nil {
+		return "", err
+	}
+	cmd := exec.Command("sh", "-c", document.StatusLine.Command)
+	cmd.Stdin = bytes.NewReader(raw)
+	output, err := cmd.Output()
+	return strings.TrimSpace(string(output)), err
+}
+
+func settingsArgument(args []string) string {
+	for i, arg := range args {
+		if arg == "--settings" && i+1 < len(args) {
+			return args[i+1]
+		}
+		if strings.HasPrefix(arg, "--settings=") {
+			return strings.TrimPrefix(arg, "--settings=")
+		}
+	}
+	return ""
+}
+
 func TestMain(m *testing.M) {
+	// The adapter installs this test binary as the status line command, so the
+	// same entry point serves the fake Claude and the composed wrapper.
+	if len(os.Args) > 1 && os.Args[1] == "statusline" {
+		_ = RunStatusline(context.Background(), os.Stdin, os.Stdout)
+		os.Exit(0)
+	}
 	if scenario := os.Getenv(fakeScenarioEnv); scenario != "" {
 		os.Exit(fakeClaudeMain(scenario, os.Getenv(fakeDirEnv)))
 	}
@@ -70,6 +155,9 @@ func fakeInteractiveClaude(t *testing.T, scenario string) (dir, transcript strin
 	t.Setenv(fakeDirEnv, dir)
 	t.Setenv(fakeSessionEnv, fakeSessionID)
 	t.Setenv(fakePathEnv, transcript)
+	// Keep the author's real settings and policy out of the test.
+	t.Setenv("CLAUDE_CONFIG_DIR", filepath.Join(dir, "config"))
+	t.Setenv("CLAUDE_CODE_MANAGED_SETTINGS_PATH", filepath.Join(dir, "no-managed-settings.json"))
 	return dir, transcript
 }
 
@@ -391,16 +479,185 @@ func TestInteractiveRejectsPrintAndConflictingFlags(t *testing.T) {
 
 	dir, _ := fakeInteractiveClaude(t, "success")
 	spec := interactiveSpec(dir)
-	spec.MaxBudgetUSD = 5
-	if _, _, err := runInteractive(t, spec); err == nil || !strings.Contains(err.Error(), "spending cap") {
-		t.Fatalf("budget error %v", err)
-	}
-
-	dir, _ = fakeInteractiveClaude(t, "success")
-	spec = interactiveSpec(dir)
 	spec.SessionID = "not-a-uuid"
 	if _, _, err := runInteractive(t, spec); err == nil || !strings.Contains(err.Error(), "UUID") {
 		t.Fatalf("session ID error %v", err)
+	}
+}
+
+func almost(a, b float64) bool { return math.Abs(a-b) < 1e-9 }
+
+func TestInteractiveWindowsComeFromTheStatusline(t *testing.T) {
+	dir, _ := fakeInteractiveClaude(t, "windows")
+	outcome, events, err := runInteractive(t, interactiveSpec(dir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	before, after := outcome.BudgetBefore, outcome.Budget
+	if before == nil || after == nil {
+		t.Fatalf("before %+v after %+v", before, after)
+	}
+	if !almost(before.Session.Used, 0.20) || !almost(before.Weekly.Used, 0.10) {
+		t.Fatalf("the mount sample was not the baseline: %+v", before)
+	}
+	if !almost(after.Session.Used, 0.35) || !almost(after.Weekly.Used, 0.12) {
+		t.Fatalf("the final sample was not kept: %+v", after)
+	}
+	if !after.Session.ResetAt.Equal(time.Unix(fakeSessionReset, 0)) ||
+		!after.Weekly.ResetAt.Equal(time.Unix(fakeWeeklyReset, 0)) ||
+		after.Session.Length != harness.SessionWindow || after.Weekly.Length != harness.WeeklyWindow {
+		t.Fatalf("windows %+v", after)
+	}
+	var budgets int
+	for _, event := range events {
+		if event.Kind == harness.EventBudget {
+			budgets++
+		}
+	}
+	if budgets != 2 {
+		t.Fatalf("%d budget events, want 2", budgets)
+	}
+}
+
+// A window at its limit is not a rejection: the final turn still decides.
+func TestInteractiveFinalTurnAtTheWindowIsNotALimit(t *testing.T) {
+	dir, _ := fakeInteractiveClaude(t, "windows-final")
+	outcome, _, err := runInteractive(t, interactiveSpec(dir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if outcome.Marker != harness.Done || outcome.RateLimit != nil {
+		t.Fatalf("outcome %+v", outcome)
+	}
+	if outcome.Budget == nil || !almost(outcome.Budget.Session.Used, 1) {
+		t.Fatalf("budget %+v", outcome.Budget)
+	}
+	if outcome.BudgetBefore != nil {
+		t.Fatalf("a post-request sample became a before window: %+v", outcome.BudgetBefore)
+	}
+}
+
+func TestInteractiveUnknownLimitResetStaysUnknown(t *testing.T) {
+	dir, _ := fakeInteractiveClaude(t, "limit-unknown")
+	outcome, _, err := runInteractive(t, interactiveSpec(dir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if outcome.RateLimit == nil {
+		t.Fatalf("the limit was not recognized: %+v", outcome)
+	}
+	if !outcome.RateLimit.ResetAt.IsZero() {
+		t.Fatalf("an unknown reset became %v", outcome.RateLimit.ResetAt)
+	}
+	if outcome.Marker == harness.Blocked {
+		t.Fatal("a usage limit was read as a block")
+	}
+}
+
+func TestInteractiveSpendingCapStopsTheSession(t *testing.T) {
+	dir, _ := fakeInteractiveClaude(t, "cap")
+	spec := interactiveSpec(dir)
+	spec.MaxBudgetUSD = 1
+	outcome, _, err := runInteractive(t, spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if outcome.Exhausted == "" {
+		t.Fatalf("the cap did not stop the session: %+v", outcome)
+	}
+	if outcome.RateLimit != nil {
+		t.Fatalf("a spending cap became a waitable limit: %+v", outcome.RateLimit)
+	}
+	if outcome.CostUSD < spec.MaxBudgetUSD {
+		t.Fatalf("cost %v did not include the observed subagent spend", outcome.CostUSD)
+	}
+	if outcome.Tokens.Total() == 0 {
+		t.Fatal("the transcript's token count was lost")
+	}
+}
+
+func TestInteractiveCapWithoutCostTelemetryIsAnError(t *testing.T) {
+	dir, _ := fakeInteractiveClaude(t, "no-cost")
+	spec := interactiveSpec(dir)
+	spec.MaxBudgetUSD = 1
+	outcome, _, err := runInteractive(t, spec)
+	if err == nil || !strings.Contains(err.Error(), "cost telemetry") {
+		t.Fatalf("error %v, outcome %+v", err, outcome)
+	}
+}
+
+func TestInteractiveMalformedCostTelemetryIsObservable(t *testing.T) {
+	dir, _ := fakeInteractiveClaude(t, "bad-cost")
+	spec := interactiveSpec(dir)
+	spec.MaxBudgetUSD = 1
+	outcome, _, err := runInteractive(t, spec)
+	if err == nil || !strings.Contains(err.Error(), "cost telemetry") {
+		t.Fatalf("error %v, outcome %+v", err, outcome)
+	}
+	if !strings.Contains(strings.Join(outcome.Degraded, "\n"), "status line") {
+		t.Fatalf("the malformed observation was not reported: %v", outcome.Degraded)
+	}
+}
+
+func TestInteractiveManagedStatuslineRejectsACap(t *testing.T) {
+	dir, _ := fakeInteractiveClaude(t, "success")
+	managed := filepath.Join(dir, "managed-settings.json")
+	if err := os.WriteFile(managed, []byte(`{"statusLine":{"type":"command","command":"true"}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("CLAUDE_CODE_MANAGED_SETTINGS_PATH", managed)
+	spec := interactiveSpec(dir)
+	spec.MaxBudgetUSD = 1
+	_, _, err := runInteractive(t, spec)
+	if err == nil || !strings.Contains(err.Error(), "spending cap") {
+		t.Fatalf("error %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "args")); !os.IsNotExist(err) {
+		t.Fatalf("Claude was launched without an enforceable cap: %v", err)
+	}
+}
+
+func TestInteractiveComposesTheAuthorsStatusline(t *testing.T) {
+	dir, _ := fakeInteractiveClaude(t, "compose")
+	config := filepath.Join(dir, "config", "settings.json")
+	if err := os.MkdirAll(filepath.Dir(config), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	settings := `{"statusLine":{"type":"command","command":"printf 'author status'"}}`
+	if err := os.WriteFile(config, []byte(settings), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	outcome, _, err := runInteractive(t, interactiveSpec(dir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(filepath.Join(dir, "statusline.out"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.TrimSpace(string(raw)) != "author status" {
+		t.Fatalf("the author's status line was not rendered: %q", raw)
+	}
+	if outcome.CostUSD != 0.42 || outcome.Budget == nil || !almost(outcome.Budget.Session.Used, 0.30) {
+		t.Fatalf("the composed status line was not collected: %+v", outcome)
+	}
+}
+
+func TestInteractiveDoesNotWarmTheCache(t *testing.T) {
+	dir, _ := fakeInteractiveClaude(t, "success")
+	outcome, _, err := runInteractive(t, interactiveSpec(dir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if outcome.Pings != 0 || outcome.PingTokens != (harness.Tokens{}) {
+		t.Fatalf("interactive mode warmed the cache: pings %d tokens %+v", outcome.Pings, outcome.PingTokens)
+	}
+	tail, err := os.ReadFile(filepath.Join(dir, "stdin-tail"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(tail), "control_request") || strings.Contains(string(tail), pingQuestion) {
+		t.Fatalf("interactive mode sent a warming or inference request: %q", tail)
 	}
 }
 
@@ -467,6 +724,26 @@ func fakeClaudeMain(scenario, dir string) int {
 	fmt.Print("? for shortcuts\r\n")
 	_ = os.WriteFile(filepath.Join(dir, "ready"), []byte("ready"), 0o644)
 
+	switch scenario {
+	case "windows":
+		// A real status line runs on mount, before the prompt is handed over.
+		_ = fakeStatus(nil, pointer(20.0), pointer(10.0), true)
+	case "compose":
+		output, err := fakeComposedStatusline(args, map[string]any{
+			"session_id": fakeSessionID,
+			"cost":       map[string]any{"total_cost_usd": 0.42},
+			"rate_limits": map[string]any{
+				"five_hour": map[string]any{"used_percentage": 30.0, "resets_at": fakeSessionReset},
+				"seven_day": map[string]any{"used_percentage": 15.0, "resets_at": fakeWeeklyReset},
+			},
+		})
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "composed status line: %v\r\n", err)
+			return 8
+		}
+		_ = os.WriteFile(filepath.Join(dir, "statusline.out"), []byte(output), 0o644)
+	}
+
 	prompt := positionalPrompt(args)
 	if prompt != "" {
 		if err := fakeForward(map[string]any{
@@ -494,6 +771,30 @@ func fakeClaudeMain(scenario, dir string) int {
 		fakeStop("Finished.\n\nDONE", nil)
 	case "limit":
 		fakeStopFailure("You have reached your usage limit. It resets at 4pm.")
+	case "limit-unknown":
+		fakeStopFailure("You have reached your usage limit. Try again later.")
+	case "windows":
+		_ = fakeStatus(nil, pointer(35.0), pointer(12.0), true)
+		fakeAssistant(transcript, "u1", "m1", "Done.\n\nDONE")
+		fakeStop("Done.\n\nDONE", nil)
+	case "windows-final":
+		_ = fakeStatus(pointer(0.5), pointer(100.0), pointer(80.0), true)
+		fakeAssistant(transcript, "u1", "m1", "Done.\n\nDONE")
+		fakeStop("Done.\n\nDONE", nil)
+	case "no-cost":
+		_ = fakeStatus(nil, pointer(30.0), pointer(10.0), true)
+		fakeAssistant(transcript, "u1", "m1", "Done.\n\nDONE")
+		fakeStop("Done.\n\nDONE", nil)
+	case "bad-cost":
+		_ = fakeForwardStatus(map[string]any{
+			"session_id": fakeSessionID,
+			"cost":       map[string]any{"total_cost_usd": "not-a-number"},
+		})
+		fakeAssistant(transcript, "u1", "m1", "Done.\n\nDONE")
+		fakeStop("Done.\n\nDONE", nil)
+	case "cap":
+		fakeSidechainAssistant(transcript, "u1", "m1", "Subagent work.")
+		_ = fakeStatus(pointer(1.5), pointer(80.0), pointer(40.0), true)
 	case "background":
 		fakeAssistant(transcript, "u1", "m1", "Working on it.")
 		fakeStop("Still working.", []map[string]any{{"id": "task-1", "type": "local_agent", "status": "running"}})
@@ -567,6 +868,24 @@ func fakeAssistant(path, uuid, messageID, text string) {
 			"id": messageID,
 			"usage": map[string]any{
 				"input_tokens": 10, "output_tokens": 2,
+			},
+			"content": []any{map[string]any{"type": "text", "text": text}},
+		},
+	}
+	fakeWriteTranscript(path, record)
+}
+
+// fakeSidechainAssistant writes a subagent's message, whose usage belongs to
+// the session the same way its spend does.
+func fakeSidechainAssistant(path, uuid, messageID, text string) {
+	record := map[string]any{
+		"type": "assistant", "uuid": uuid, "sessionId": fakeSessionID,
+		"requestId": "req_" + messageID, "apiBlockIndex": 0,
+		"isSidechain": true,
+		"message": map[string]any{
+			"id": messageID,
+			"usage": map[string]any{
+				"input_tokens": 30, "output_tokens": 7,
 			},
 			"content": []any{map[string]any{"type": "text", "text": text}},
 		},
@@ -670,5 +989,21 @@ func startEOTReader(r io.Reader) <-chan struct{} {
 }
 
 func waitForEOT(r io.Reader) {
-	<-startEOTReader(r)
+	var extra []byte
+	one := make([]byte, 1)
+	for {
+		n, err := r.Read(one)
+		if n == 1 {
+			if one[0] == 0x04 {
+				break
+			}
+			extra = append(extra, one[0])
+		}
+		if err != nil {
+			break
+		}
+	}
+	if dir := os.Getenv(fakeDirEnv); dir != "" {
+		_ = os.WriteFile(filepath.Join(dir, "stdin-tail"), extra, 0o644)
+	}
 }

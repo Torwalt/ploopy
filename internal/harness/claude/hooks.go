@@ -125,19 +125,22 @@ type HookCollector struct {
 	token   string
 	ln      net.Listener
 
-	mu       sync.Mutex
-	accepted []Hook
-	pending  []Hook
-	seen     map[[sha256.Size]byte]struct{}
-	notes    []string
-	closed   bool
-	log      *os.File
+	mu            sync.Mutex
+	accepted      []Hook
+	pending       []Hook
+	statusPending []Status
+	seen          map[[sha256.Size]byte]struct{}
+	notes         []string
+	closed        bool
+	log           *os.File
+	statusLog     *os.File
 
-	wake      chan struct{}
-	serveDone chan struct{}
-	conns     map[net.Conn]struct{}
-	handlers  sync.WaitGroup
-	closeOnce sync.Once
+	wake       chan struct{}
+	statusWake chan struct{}
+	serveDone  chan struct{}
+	conns      map[net.Conn]struct{}
+	handlers   sync.WaitGroup
+	closeOnce  sync.Once
 }
 
 // NewHookCollector creates the private IPC endpoint. Call Close when the child
@@ -156,14 +159,15 @@ func NewHookCollector(options HookOptions) (*HookCollector, error) {
 		return nil, err
 	}
 	c := &HookCollector{
-		options:   options,
-		dir:       dir,
-		socket:    filepath.Join(dir, "s"),
-		token:     token,
-		seen:      map[[sha256.Size]byte]struct{}{},
-		wake:      make(chan struct{}, 1),
-		serveDone: make(chan struct{}),
-		conns:     map[net.Conn]struct{}{},
+		options:    options,
+		dir:        dir,
+		socket:     filepath.Join(dir, "s"),
+		token:      token,
+		seen:       map[[sha256.Size]byte]struct{}{},
+		wake:       make(chan struct{}, 1),
+		statusWake: make(chan struct{}, 1),
+		serveDone:  make(chan struct{}),
+		conns:      map[net.Conn]struct{}{},
 	}
 	if options.LogPath != "" {
 		if err := os.MkdirAll(filepath.Dir(options.LogPath), 0o755); err != nil {
@@ -174,11 +178,21 @@ func NewHookCollector(options HookOptions) (*HookCollector, error) {
 			os.RemoveAll(dir)
 			return nil, err
 		}
+		// Statusline observations are a separate durable stream from the hooks,
+		// so a reader of either never has to skip the other's records.
+		if c.statusLog, err = os.OpenFile(statusLogPath(options.LogPath), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600); err != nil {
+			c.log.Close()
+			os.RemoveAll(dir)
+			return nil, err
+		}
 	}
 	c.ln, err = net.Listen("unix", c.socket)
 	if err != nil {
 		if c.log != nil {
 			c.log.Close()
+		}
+		if c.statusLog != nil {
+			c.statusLog.Close()
 		}
 		os.RemoveAll(dir)
 		return nil, fmt.Errorf("claude hooks: %w", err)
@@ -209,6 +223,12 @@ func hookToken() (string, error) {
 		return "", err
 	}
 	return hex.EncodeToString(raw), nil
+}
+
+// statusLogPath keeps the statusline observations beside the lifecycle events
+// without mixing their record shapes.
+func statusLogPath(hookLog string) string {
+	return strings.TrimSuffix(hookLog, filepath.Ext(hookLog)) + ".status.jsonl"
 }
 
 // Env is what the Claude child inherits so its hook commands reach this
@@ -274,8 +294,15 @@ func (c *HookCollector) Close() error {
 			err = c.log.Close()
 			c.log = nil
 		}
+		if c.statusLog != nil {
+			if closeErr := c.statusLog.Close(); err == nil {
+				err = closeErr
+			}
+			c.statusLog = nil
+		}
 		c.mu.Unlock()
 		c.signal()
+		c.signalStatus()
 
 		if closeErr := c.ln.Close(); closeErr != nil && !errors.Is(closeErr, net.ErrClosed) {
 			err = closeErr
@@ -300,6 +327,13 @@ func (c *HookCollector) Close() error {
 func (c *HookCollector) signal() {
 	select {
 	case c.wake <- struct{}{}:
+	default:
+	}
+}
+
+func (c *HookCollector) signalStatus() {
+	select {
+	case c.statusWake <- struct{}{}:
 	default:
 	}
 }
@@ -343,16 +377,19 @@ func (c *HookCollector) handle(conn net.Conn) {
 	}
 
 	reply := "rejected"
-	var message struct {
-		Token string          `json:"token"`
-		Hook  json.RawMessage `json:"hook"`
-	}
+	var message forwardRequest
 	if err := json.Unmarshal(bytes.TrimSpace([]byte(data)), &message); err != nil {
 		c.note("a malformed hook request was refused: " + err.Error())
-	} else if message.Hook == nil {
-		c.note("a hook request carried no event")
 	} else if subtle.ConstantTimeCompare([]byte(message.Token), []byte(c.token)) != 1 {
 		c.note("a hook with another session's token was refused")
+	} else if message.Hook == nil && message.Status == nil {
+		c.note("a hook request carried no event")
+	} else if message.Hook != nil && message.Status != nil {
+		c.note("a hook request carried more than one event")
+	} else if message.Status != nil {
+		if c.recordStatus(message.Status) {
+			reply = "ok"
+		}
 	} else {
 		var hook Hook
 		switch err := json.Unmarshal(message.Hook, &hook); {
@@ -416,6 +453,14 @@ func (c *HookCollector) noteLocked(text string) {
 	c.notes = append(c.notes, text)
 }
 
+// forwardRequest is one observation on its way to a collector. Exactly one of
+// Hook and Status is set.
+type forwardRequest struct {
+	Token  string          `json:"token"`
+	Hook   json.RawMessage `json:"hook,omitempty"`
+	Status json.RawMessage `json:"status,omitempty"`
+}
+
 // ForwardHook relays one hook event from stdin to a collector. It is what
 // `ploopy hook` runs; it never answers the event or touches a tool call.
 func ForwardHook(endpoint, token string, stdin io.Reader) error {
@@ -430,10 +475,24 @@ func ForwardHook(endpoint, token string, stdin io.Reader) error {
 	if len(raw) == 0 {
 		return errors.New("claude hooks: no event on stdin")
 	}
-	message, err := json.Marshal(struct {
-		Token string          `json:"token"`
-		Hook  json.RawMessage `json:"hook"`
-	}{token, raw})
+	return forwardObservation(endpoint, forwardRequest{Token: token, Hook: raw})
+}
+
+// ForwardStatus relays one native statusline observation to a collector. It is
+// what `ploopy statusline` runs before it renders the author's own line.
+func ForwardStatus(endpoint, token string, raw []byte) error {
+	if endpoint == "" || token == "" {
+		return errors.New("claude hooks: no collector configured")
+	}
+	raw = bytes.TrimSpace(raw)
+	if len(raw) == 0 {
+		return errors.New("claude statusline: no observation on stdin")
+	}
+	return forwardObservation(endpoint, forwardRequest{Token: token, Status: raw})
+}
+
+func forwardObservation(endpoint string, request forwardRequest) error {
+	message, err := json.Marshal(request)
 	if err != nil {
 		return fmt.Errorf("claude hooks: %w", err)
 	}
