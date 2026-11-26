@@ -809,6 +809,42 @@ func TestInteractiveManagedStatuslineRejectsACap(t *testing.T) {
 	}
 }
 
+func TestInteractiveManagedDropInStatuslineRejectsACap(t *testing.T) {
+	dir, _ := fakeInteractiveClaude(t, "success")
+	dropIn := filepath.Join(dir, "managed-settings.d")
+	if err := os.MkdirAll(dropIn, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dropIn, "10-status.json"), []byte(`{"statusLine":{"type":"command","command":"true"}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("CLAUDE_CODE_MANAGED_SETTINGS_PATH", filepath.Join(dir, "managed-settings.json"))
+
+	spec := interactiveSpec(dir)
+	spec.MaxBudgetUSD = 1
+	_, _, err := runInteractive(t, spec)
+	if err == nil || !strings.Contains(err.Error(), "spending cap") {
+		t.Fatalf("error %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "args")); !os.IsNotExist(err) {
+		t.Fatalf("Claude was launched without an enforceable cap: %v", err)
+	}
+
+	outcome, _, err := runInteractive(t, interactiveSpec(dir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	noted := false
+	for _, note := range outcome.Degraded {
+		if strings.Contains(note, "managed status line") {
+			noted = true
+		}
+	}
+	if !noted {
+		t.Fatalf("an uncapped session did not report the managed status line: %+v", outcome.Degraded)
+	}
+}
+
 func TestInteractiveComposesTheAuthorsStatusline(t *testing.T) {
 	dir, _ := fakeInteractiveClaude(t, "compose")
 	config := filepath.Join(dir, "config", "settings.json")

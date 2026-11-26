@@ -206,7 +206,11 @@ func readStatuslineSetting(path string) (*statuslineSetting, error) {
 // author's to replace, and it takes precedence over the adapter's own, so a
 // requested cap cannot rely on telemetry when it is set.
 func managedStatusline() (*statuslineSetting, error) {
-	for _, path := range managedStatuslinePaths() {
+	paths, err := managedStatuslinePaths()
+	if err != nil {
+		return nil, err
+	}
+	for _, path := range paths {
 		setting, err := readStatuslineSetting(path)
 		if err != nil {
 			return nil, err
@@ -218,16 +222,35 @@ func managedStatusline() (*statuslineSetting, error) {
 	return nil, nil
 }
 
-func managedStatuslinePaths() []string {
+// managedStatuslinePaths is the managed settings file plus every drop-in the
+// installed CLI merges into the same policy tier. The drop-ins win over
+// --settings just as the managed file does, so a status line there is managed.
+func managedStatuslinePaths() ([]string, error) {
+	var base string
 	if path := os.Getenv("CLAUDE_CODE_MANAGED_SETTINGS_PATH"); path != "" {
-		return []string{path}
+		base = path
+	} else {
+		switch runtime.GOOS {
+		case "darwin":
+			base = "/Library/Application Support/ClaudeCode/managed-settings.json"
+		default:
+			base = "/etc/claude-code/managed-settings.json"
+		}
 	}
-	switch runtime.GOOS {
-	case "darwin":
-		return []string{"/Library/Application Support/ClaudeCode/managed-settings.json"}
-	default:
-		return []string{"/etc/claude-code/managed-settings.json"}
+	paths := []string{base}
+	dropInDir := filepath.Join(filepath.Dir(base), "managed-settings.d")
+	entries, err := os.ReadDir(dropInDir)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, fmt.Errorf("claude: reading %s for a managed status line: %w", dropInDir, err)
 	}
+	for _, entry := range entries {
+		name := entry.Name()
+		if entry.IsDir() || !strings.HasSuffix(name, ".json") {
+			continue
+		}
+		paths = append(paths, filepath.Join(dropInDir, name))
+	}
+	return paths, nil
 }
 
 // RunStatusline is what `ploopy statusline` runs. It forwards the native
