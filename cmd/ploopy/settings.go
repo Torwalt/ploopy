@@ -104,6 +104,7 @@ type chosenRun struct {
 	spendAll      bool
 	push          bool
 	followUp      bool
+	interactive   bool
 }
 
 // chooseSettings puts everything on one board, prefilled from the last run
@@ -527,6 +528,7 @@ func resolveSettings(e *env, s runSettings) (chosenRun, error) {
 		spendAll:      s.SpendAll,
 		push:          s.Push,
 		followUp:      s.FollowUp,
+		interactive:   claudeInteractive(e.harnesses),
 	}, nil
 }
 

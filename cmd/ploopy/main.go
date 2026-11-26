@@ -164,6 +164,9 @@ func newRoot(e *env) *cobra.Command {
 				return err
 			}
 			e.harnesses = allHarnesses(e.cfg)
+			if err := applyTransport(cmd, e.harnesses); err != nil {
+				return err
+			}
 			return checkConfig(e.root, e.cfg, e.harnesses)
 		},
 	}
@@ -205,8 +208,48 @@ func allHarnesses(configs ...config.Config) harness.Set {
 			}
 		}
 		c.Cache = configs[0].Agents["claude"].Cache
+		if own := configs[0].Agents["claude"].Interactive; own != nil {
+			c.Interactive = *own
+		}
 	}
 	return harness.Set{c, o, x}
+}
+
+// claudeInteractiveFlag chooses Claude's transport on a session-starting
+// command. Absent, the repository's [agents.claude] interactive decides.
+const claudeInteractiveFlag = "claude-interactive"
+
+// addClaudeInteractiveFlag offers the transport as a flag. A flag wins over
+// the repository default, so `=false` prints even when the file says true.
+func addClaudeInteractiveFlag(cmd *cobra.Command, value *bool) {
+	cmd.Flags().BoolVar(value, claudeInteractiveFlag, false,
+		"run Claude Code as an interactive terminal session instead of `claude -p`; =false forces print")
+}
+
+// applyTransport settles the startup choice on the one Claude adapter every
+// role shares. The loop never learns which transport a session uses.
+func applyTransport(cmd *cobra.Command, harnesses harness.Set) error {
+	c, ok := harnesses.Get("claude").(*claude.Harness)
+	if !ok {
+		return nil
+	}
+	flag := cmd.Flags().Lookup(claudeInteractiveFlag)
+	if flag == nil || !flag.Changed {
+		return nil
+	}
+	value, err := cmd.Flags().GetBool(claudeInteractiveFlag)
+	if err != nil {
+		return err
+	}
+	c.Interactive = value
+	return nil
+}
+
+// claudeInteractive is the transport the Claude adapter will use, whichever
+// role it takes in this invocation.
+func claudeInteractive(harnesses harness.Set) bool {
+	c, ok := harnesses.Get("claude").(*claude.Harness)
+	return ok && c.Interactive
 }
 
 func validateChoices(harnesses harness.Set) error {

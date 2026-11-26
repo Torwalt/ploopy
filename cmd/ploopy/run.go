@@ -55,6 +55,7 @@ type runFlags struct {
 	peak          string
 	subscriptions string
 	spendAll      bool
+	interactive   bool
 	followUp      bool
 	then          string
 	triageFlags
@@ -132,6 +133,7 @@ func addRunFlags(cmd *cobra.Command, f *runFlags) {
 	flags.StringVar(&f.subscriptions, "subscriptions", "",
 		"lent subscriptions to use: all, none, or names such as claude,codex")
 	flags.BoolVar(&f.spendAll, "spend-all", false, "spend the subscriptions' weeks, keeping no reserve")
+	addClaudeInteractiveFlag(cmd, &f.interactive)
 	flags.BoolVar(&f.quiet, "quiet", false, "report decisions only, without the session feed")
 	flags.StringVar(&f.away, "away", "", "")
 	_ = flags.MarkDeprecated("away", "lend subscriptions with `ploopy lend`")

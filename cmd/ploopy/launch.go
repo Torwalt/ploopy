@@ -152,7 +152,8 @@ var chosenFlags = map[string]bool{
 	"secondary": true, "secondary-model": true, "secondary-effort": true,
 	"rescue": true, "rescue-model": true, "rescue-effort": true,
 	"peak": true, "subscriptions": true, "spend-all": true, "push": true,
-	"follow-up": true, "detach": true, "here": true, launchedFlag: true,
+	claudeInteractiveFlag: true,
+	"follow-up":           true, "detach": true, "here": true, launchedFlag: true,
 }
 
 // launchArgs is the `ploopy run` that carries the chosen settings: every
@@ -184,7 +185,8 @@ func launchArgs(cmd *cobra.Command, f *runFlags, p *plan.Plan, pick chosenRun) [
 		"--subscriptions", pick.subscriptions,
 		"--spend-all="+strconv.FormatBool(pick.spendAll),
 		"--push="+strconv.FormatBool(pick.push),
-		"--follow-up="+strconv.FormatBool(pick.followUp))
+		"--follow-up="+strconv.FormatBool(pick.followUp),
+		"--"+claudeInteractiveFlag+"="+strconv.FormatBool(pick.interactive))
 	if pick.reviewMode != "" {
 		args = append(args, "--review-mode", pick.reviewMode)
 	}

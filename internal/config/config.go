@@ -74,10 +74,11 @@ type Automation struct {
 }
 
 type Agent struct {
-	Models    []string          `toml:"models"`
-	Efforts   []string          `toml:"efforts"`
-	Fallbacks map[string]string `toml:"fallbacks"`
-	Cache     string            `toml:"cache"` // claude only: warm, or 1h to opt out of pings
+	Models      []string          `toml:"models"`
+	Efforts     []string          `toml:"efforts"`
+	Fallbacks   map[string]string `toml:"fallbacks"`
+	Cache       string            `toml:"cache"`       // claude only: warm, or 1h to opt out of pings
+	Interactive *bool             `toml:"interactive"` // claude only: a terminal session instead of print
 }
 
 // Default is what a repository without a settings file gets.
@@ -131,6 +132,9 @@ func Load(root string) (Config, error) {
 	for name, agent := range cfg.Agents {
 		if name != "claude" && name != "codex" && name != "opencode" {
 			return cfg, fmt.Errorf("%s: unknown agent %q", path, name)
+		}
+		if name != "claude" && agent.Interactive != nil {
+			return cfg, fmt.Errorf("%s: agents.%s.interactive is only for claude", path, name)
 		}
 		switch {
 		case name != "claude" && agent.Cache != "":

@@ -35,6 +35,7 @@ type landFlags struct {
 	noPush               bool
 	keepBranch           bool
 	all                  bool
+	interactive          bool
 }
 
 func newLand(e *env) *cobra.Command {
@@ -80,6 +81,7 @@ func newLand(e *env) *cobra.Command {
 	flags.BoolVar(&f.noPush, "no-push", false, "do not push the rebased branch")
 	flags.BoolVar(&f.keepBranch, "keep-branch", false, "keep the branch after landing it")
 	flags.BoolVar(&f.all, "all", false, "land every branch whose plans on the default branch are finished")
+	addClaudeInteractiveFlag(cmd, &f.interactive)
 	return cmd
 }
 

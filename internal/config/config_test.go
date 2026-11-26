@@ -96,6 +96,30 @@ func TestClaudeCacheLoads(t *testing.T) {
 	}
 }
 
+func TestClaudeInteractiveLoads(t *testing.T) {
+	for raw, want := range map[string]*bool{
+		"":                                     nil,
+		"[agents.claude]\ninteractive = true":  boolp(true),
+		"[agents.claude]\ninteractive = false": boolp(false),
+	} {
+		root := t.TempDir()
+		write(t, root, File, raw)
+		cfg, err := Load(root)
+		if err != nil {
+			t.Fatalf("%q: %v", raw, err)
+		}
+		got := cfg.Agents["claude"].Interactive
+		switch {
+		case want == nil && got != nil:
+			t.Fatalf("%q: interactive %v, want absent", raw, *got)
+		case want != nil && (got == nil || *got != *want):
+			t.Fatalf("%q: interactive %v, want %v", raw, got, *want)
+		}
+	}
+}
+
+func boolp(value bool) *bool { return &value }
+
 func TestInvalidAgentPreferencesAreRefused(t *testing.T) {
 	for _, raw := range []string{
 		"[agents.typo]\nmodels = ['x']",
@@ -112,6 +136,8 @@ func TestInvalidAgentPreferencesAreRefused(t *testing.T) {
 		"[agents.claude]\ncache = 'cold'",
 		"[agents.codex]\ncache = 'warm'",
 		"[agents.opencode]\ncache = '1h'",
+		"[agents.codex]\ninteractive = true",
+		"[agents.opencode]\ninteractive = false",
 	} {
 		t.Run(raw, func(t *testing.T) {
 			root := t.TempDir()
