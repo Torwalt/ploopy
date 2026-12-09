@@ -279,6 +279,10 @@ names.
   author. For Benchpress, instruct it to read the repository's benchpress skill,
   create one open topic for the pass, reuse it on retries, leave NEXT.md alone,
   and run `benchpress lint`. Ploopy executes no hook command.
+- `[review] ledger` names a `.jsonl` file both modes may append to, one JSON
+  object a line, never changing a line already there; ploopy refuses a review
+  that does. The order names the agent that landed each reviewed unit. What a
+  line holds is the repository's to say.
 - Review history and stats record `review_mode`, `review_base` and `review_head`
   alongside time and cost for comparisons.
 - `ploopy land [branch...]` is how finished work reaches the default branch. It

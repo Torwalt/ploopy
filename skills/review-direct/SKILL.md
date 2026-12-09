@@ -17,7 +17,8 @@ finish while one whose result you need is still running: wait for it, in steps
 if need be, and read its result before you record the concern or commit.
 
 You write documents, never implementation. Change only the review document,
-the fix plan when needed, and one follow-up document allowed by your order.
+the fix plan when needed, one follow-up document allowed by your order, and
+the ledger your order names, by appending lines to it.
 
 1. Check each concern against code and requirements before recording it.
    Merge duplicates and drop unsupported concerns, speculation and taste.

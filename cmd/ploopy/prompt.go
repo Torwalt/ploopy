@@ -38,6 +38,7 @@ func showPrompt(cmd *cobra.Command, e *env, c catalog.Copy, u plan.Unit) error {
 		DirectSkill:           skill.direct,
 		FollowupsInstructions: skill.followups,
 		FollowupsPaths:        cfg.Review.FollowupsPaths,
+		Ledger:                cfg.Review.Ledger,
 		RescueSkill:           skill.rescue,
 		Checklist:             skill.checklist,
 		Harnesses:             e.harnesses,

@@ -514,3 +514,73 @@ func TestADirectReviewRefusesCodeChangedAfterItsRecordedTip(t *testing.T) {
 		t.Fatal("reviewer inspected a different tree than its recorded diff")
 	}
 }
+
+const ledgerPath = ".agents/findings.jsonl"
+
+// appendsLedger rewrites the ledger to text, then triages.
+func appendsLedger(text string) func(string) error {
+	return func(dir string) error {
+		if err := os.WriteFile(filepath.Join(dir, ledgerPath), []byte(text), 0o644); err != nil {
+			return err
+		}
+		return triages("")(dir)
+	}
+}
+
+func ledgerFixture(t *testing.T, mode string, step func(string) error) (*fixture, *fake.Harness) {
+	t.Helper()
+	f, other := reviewFixture(t, collectedSteps())
+	writeFile(t, f.root, ledgerPath, `{"id":"old/F1"}`+"\n")
+	f.git("add", ledgerPath)
+	f.git("commit", "-q", "-m", "an earlier review's ledger")
+	if mode == review.Direct {
+		makeDirect(t, f)
+	}
+	f.opts.Ledger = ledgerPath
+	f.opts.Retries = 0
+	other.Steps = []fake.Step{{Do: step, Outcome: done()}}
+	return f, other
+}
+
+func TestAReviewAppendsToTheLedgerInEitherMode(t *testing.T) {
+	for _, mode := range []string{review.Collected, review.Direct} {
+		t.Run(mode, func(t *testing.T) {
+			f, other := ledgerFixture(t, mode, appendsLedger(`{"id":"old/F1"}`+"\n"+`{"id":"new/F1"}`+"\n"+`{"id":"new/F2"}`+"\n"))
+			if result := f.run(); result.Status != "done" {
+				t.Fatalf("run: %+v", result)
+			}
+			for _, want := range []string{"`" + ledgerPath + "`", "Never change or remove a line", "The agents that landed the reviewed units", "- 1.1: "} {
+				if !strings.Contains(other.Prompts[0], want) {
+					t.Fatalf("reviewer's order lacks %q", want)
+				}
+			}
+		})
+	}
+}
+
+func TestAReviewMayNotRewriteTheLedger(t *testing.T) {
+	for _, tc := range []struct {
+		name, text, want string
+	}{
+		{"changed", `{"id":"old/F9"}` + "\n", "may only be appended to"},
+		{"removed", "", "may only be appended to"},
+		{"not json", `{"id":"old/F1"}` + "\n" + "new finding\n", "line 2 of the ledger"},
+		{"an array", `{"id":"old/F1"}` + "\n" + `[1]` + "\n", "not one JSON object"},
+		{"no newline", `{"id":"old/F1"}` + "\n" + `{"id":"new/F1"}`, "with a newline"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f, _ := ledgerFixture(t, review.Direct, appendsLedger(tc.text))
+			if result := f.run(); result.Status != "failed" || !strings.Contains(result.Message, tc.want) {
+				t.Fatalf("run: %+v", result)
+			}
+		})
+	}
+}
+
+func TestWithoutALedgerTheReviewMayNotTouchOne(t *testing.T) {
+	f, _ := ledgerFixture(t, review.Direct, appendsLedger(`{"id":"old/F1"}`+"\n"+`{"id":"new/F1"}`+"\n"))
+	f.opts.Ledger = ""
+	if result := f.run(); result.Status != "failed" || !strings.Contains(result.Message, ledgerPath) {
+		t.Fatalf("run: %+v", result)
+	}
+}

@@ -11,8 +11,9 @@ will carry out the fixes. Spend your effort deciding.
 
 ## Limits
 
-- Change only the review summary, fix plan when needed, and one follow-up
-  document permitted by your order. Never edit source or tests, and never fix
+- Change only the review summary, fix plan when needed, one follow-up
+  document permitted by your order, and the ledger it names, by appending
+  lines to it. Never edit source or tests, and never fix
   a finding yourself. The loop stops a review that changes other paths.
 - For each finding, read the code it cites — the lines around it and the
   definitions they depend on — and nothing beyond what deciding it needs.
@@ -79,8 +80,8 @@ will carry out the fixes. Spend your effort deciding.
    recommended design choice, its alternatives and where the fix plan applies
    it, so the plan can run immediately but the author can revise it first.
 7. **Lint and commit.** `ploopy lint <fix plan>` until it reports no errors. Then
-   one commit holding the review summary, any fix plan and optional follow-up document, the
-   handover, and `DONE`.
+   one commit holding the review summary, any fix plan, optional follow-up document and
+   the lines appended to the ledger your order names, the handover, and `DONE`.
 
 ## The fix plan
 

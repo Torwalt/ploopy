@@ -58,6 +58,7 @@ type Review struct {
 	Mode                  string   `toml:"mode"`
 	FollowupsInstructions string   `toml:"followups_instructions"`
 	FollowupsPaths        []string `toml:"followups_paths"`
+	Ledger                string   `toml:"ledger"` // a JSON-lines file a review may only append to
 	TriageAgent           string   `toml:"triage_agent"`
 	TriageModel           string   `toml:"triage_model"`
 	TriageEffort          string   `toml:"triage_effort"`
@@ -231,7 +232,10 @@ func validateReview(r Review, harnesses harness.Set) error {
 	if (r.FollowupsInstructions == "") != (len(r.FollowupsPaths) == 0) {
 		return fmt.Errorf("[review] followups_instructions and followups_paths must be configured together")
 	}
-	for _, path := range append(append([]string(nil), r.FollowupsPaths...), r.FollowupsInstructions) {
+	if r.Ledger != "" && !strings.HasSuffix(r.Ledger, ".jsonl") {
+		return fmt.Errorf("[review] ledger must be a .jsonl file: %q", r.Ledger)
+	}
+	for _, path := range append(append([]string(nil), r.FollowupsPaths...), r.FollowupsInstructions, r.Ledger) {
 		if path == "" {
 			continue
 		}

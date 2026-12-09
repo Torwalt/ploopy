@@ -447,6 +447,7 @@ func runOptions(ctx context.Context, e *env, f *runFlags, p *plan.Plan, cfg conf
 		DirectSkill:           skill.direct,
 		FollowupsInstructions: skill.followups,
 		FollowupsPaths:        cfg.Review.FollowupsPaths,
+		Ledger:                cfg.Review.Ledger,
 		RescueSkill:           skill.rescue,
 		Checklist:             skill.checklist,
 		Harnesses:             e.harnesses,

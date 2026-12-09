@@ -148,6 +148,12 @@ runs immediately using the implementation agent, in the same worktree.
   or globs (`*` does not cross directories). The reviewer may change one
   follow-up Markdown document and must link it from *For the author*. Ploopy
   does not execute a hook command or depend on the issue system.
+- To count findings over many reviews, name a ledger under `[review]`:
+  `ledger = ".agents/findings.jsonl"`. Both modes may append to it, one JSON
+  object a line, and change nothing already in it; ploopy refuses a review that
+  rewrites a line. Their order names the agent that landed each reviewed unit,
+  so an entry can say which model made the finding. The fields are the
+  repository's: its persistence instructions or checklist say what a line holds.
 
 For Benchpress, copy [these instructions](docs/review-followups-benchpress.md)
 into `.agents/review-followups.md` and configure:

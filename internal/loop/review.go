@@ -3,6 +3,7 @@ package loop
 import (
 	"context"
 	_ "embed"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -60,7 +61,7 @@ func (l *Loop) reviewPrompt(ctx context.Context, p *plan.Plan, s *state.State, u
 			"author_heading": review.AuthorHeading,
 			"skill":          skillBody(skill),
 			"policy":         reviewPolicy,
-			"followups":      l.followupsOrder(p),
+			"followups":      l.followupsOrder(p) + l.implementers(rp, rs),
 			"checklist":      checklistSection(l.opts.Checklist),
 			"context":        reading(docs),
 			"handover":       handover,
@@ -114,7 +115,7 @@ func (l *Loop) directTarget(ctx context.Context, p, rp *plan.Plan) (string, erro
 		return "", err
 	}
 	for _, path := range paths {
-		if path != p.Path && path != review.FixesPath(rp.Path) && path != state.PathFor(p.Path) && !matchesFollowup(path, l.followupsPaths(p)) {
+		if path != p.Path && path != review.FixesPath(rp.Path) && path != state.PathFor(p.Path) && path != l.opts.Ledger && !matchesFollowup(path, l.followupsPaths(p)) {
 			return "", fmt.Errorf("branch changed since reviewed revision %s: %s; close this review and create a fresh one", to, path)
 		}
 	}
@@ -140,12 +141,34 @@ func (l *Loop) followupsOrder(p *plan.Plan) string {
 	order := fmt.Sprintf("Review pass: `%s`, reviewed revision `%s`.\n\n", p.Path, p.Settings["review-head"]) + "Persist all optional findings in exactly one document for this review pass. " +
 		"Do not create separate issues per finding or organize the backlog. Create nothing when there are no optional findings. " +
 		"Do not merge this pass into another pass's issue. On retries, reuse the same document. Link it from For the author. Allowed follow-up paths: " + strings.Join(paths, ", ") + ".\n\n"
+	if l.opts.Ledger != "" {
+		order += "Append one JSON object a line to the ledger `" + l.opts.Ledger + "` for every finding you keep, as the repository's instructions say, " +
+			"and commit it with the review summary. Never change or remove a line already there.\n\n"
+	}
 	if l.opts.FollowupsInstructions != "" {
 		return order + "Repository persistence instructions:\n\n" + l.opts.FollowupsInstructions
 	}
 	return order + "Write `" + paths[0] + "` and commit it with the review summary and any fix plan. " +
 		"Record the reviewed plan, revision and date, then each optional finding with code evidence, the proposed improvement, " +
 		"and why it is optional. Keep the file self-contained: it survives closing the plan."
+}
+
+// implementers names the agent that landed each reviewed unit, so the ledger's
+// entries can say which model made a finding.
+func (l *Loop) implementers(rp *plan.Plan, rs *state.State) string {
+	if l.opts.Ledger == "" || rs == nil {
+		return ""
+	}
+	var lines []string
+	for _, u := range rp.Units {
+		if e := rs.Units[u.ID]; e != nil && e.Agent != "" {
+			lines = append(lines, "- "+u.ID+": "+e.Agent)
+		}
+	}
+	if len(lines) == 0 {
+		return ""
+	}
+	return "\n\nThe agents that landed the reviewed units, as recorded:\n\n" + strings.Join(lines, "\n") + "\n"
 }
 
 // reviewed is the plan a review plan reviews, and its progress.
@@ -375,12 +398,12 @@ func (l *Loop) judgeTriage(ctx context.Context, p *plan.Plan, u plan.Unit, agent
 	}
 	var stray []string
 	for _, path := range paths {
-		if path != p.Path && path != fixes && !matchesFollowup(path, l.followupsPaths(p)) {
+		if path != p.Path && path != fixes && path != l.opts.Ledger && !matchesFollowup(path, l.followupsPaths(p)) {
 			stray = append(stray, path)
 		}
 	}
 	if len(stray) > 0 {
-		return Verdict{Kind: Failed, Fatal: true, Reason: fmt.Sprintf("the reviewer may change only %s, %s and its declared follow-up paths, "+
+		return Verdict{Kind: Failed, Fatal: true, Reason: fmt.Sprintf("the reviewer may change only %s, %s, its declared follow-up paths and the ledger, "+
 			"but its commits touch:\n%s\nTake those changes out by hand, then run the review again",
 			p.Path, fixes, strings.Join(head(stray, 20), "\n"))}
 	}
@@ -420,7 +443,7 @@ func (l *Loop) judgeTriage(ctx context.Context, p *plan.Plan, u plan.Unit, agent
 	}
 	var followups []string
 	for _, path := range paths {
-		if path != p.Path && path != fixes {
+		if path != p.Path && path != fixes && path != l.opts.Ledger {
 			followups = append(followups, path)
 		}
 	}
@@ -439,6 +462,12 @@ func (l *Loop) judgeTriage(ctx context.Context, p *plan.Plan, u plan.Unit, agent
 		summary := review.AuthorSection(strings.Join(current.Lines, "\n"))
 		if !strings.Contains(summary, filepath.Base(path)) {
 			return Verdict{Kind: Failed, Reason: "link the follow-up document from For the author: " + path}
+		}
+	}
+
+	if l.opts.Ledger != "" {
+		if reason := l.ledgerAppended(ctx, base); reason != "" {
+			return Verdict{Kind: Failed, Reason: reason}
 		}
 	}
 
@@ -484,6 +513,45 @@ func head(lines []string, n int) []string {
 		return lines[:n]
 	}
 	return lines
+}
+
+// ledgerAppended says what is wrong with the ledger since base, or nothing:
+// a review only appends to it, one JSON object a line.
+func (l *Loop) ledgerAppended(ctx context.Context, base string) string {
+	path := l.opts.Ledger
+	before, err := l.repo.FileAt(ctx, base, path)
+	if err != nil {
+		return err.Error()
+	}
+	raw, err := os.ReadFile(filepath.Join(l.root, path))
+	if os.IsNotExist(err) && before == "" {
+		return ""
+	}
+	if err != nil {
+		return "the ledger " + path + " is gone; restore it and only append to it"
+	}
+	after := string(raw)
+	if !strings.HasPrefix(after, before) {
+		return "the ledger " + path + " may only be appended to; restore its earlier lines as they were"
+	}
+	added := after[len(before):]
+	if added == "" {
+		return ""
+	}
+	if before != "" && !strings.HasSuffix(before, "\n") {
+		return "the ledger " + path + " did not end in a newline before the review; append after one"
+	}
+	if !strings.HasSuffix(added, "\n") {
+		return "end the ledger " + path + " with a newline"
+	}
+	first := strings.Count(before, "\n") + 1
+	for i, line := range strings.Split(strings.TrimSuffix(added, "\n"), "\n") {
+		var entry map[string]any
+		if json.Unmarshal([]byte(line), &entry) != nil {
+			return fmt.Sprintf("line %d of the ledger %s is not one JSON object: %q", first+i, path, line)
+		}
+	}
+	return ""
 }
 
 func matchesFollowup(path string, patterns []string) bool {

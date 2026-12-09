@@ -289,6 +289,8 @@ func TestTheNewTablesAreValidated(t *testing.T) {
 		{"paths without instructions", "[review]\nfollowups_paths = ['docs/*.md']\n", "configured together"},
 		{"outside paths", "[review]\nfollowups_instructions = '.agents/followups.md'\nfollowups_paths = ['../*.md']\n", "follow-up path"},
 		{"bad glob", "[review]\nfollowups_instructions = '.agents/followups.md'\nfollowups_paths = ['docs/[.md']\n", "follow-up path"},
+		{"a ledger that is not JSON lines", "[review]\nledger = '.agents/findings.md'\n", "[review] ledger"},
+		{"a ledger outside the repository", "[review]\nledger = '../findings.jsonl'\n", "follow-up path"},
 		{"an unknown triage agent", "[review]\ntriage_agent = 'nope'\n", "[review] triage_agent"},
 		{"an effort the triage agent does not offer", "[review]\ntriage_agent = 'claude'\ntriage_effort = 'max'\n", "[review] triage_effort"},
 		{"a negative triage budget", "[review]\ntriage_budget = -1\n", "[review] triage_budget"},

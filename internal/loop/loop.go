@@ -70,6 +70,7 @@ type Options struct {
 	DirectSkill           string
 	FollowupsInstructions string
 	FollowupsPaths        []string
+	Ledger                string // a review may append JSON lines here, and change nothing in it
 	RescueSkill           string
 	Checklist             string
 

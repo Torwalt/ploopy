@@ -305,6 +305,14 @@ func (c Commit) Short() string {
 	return hash + " " + c.Subject
 }
 
+// FileAt is a committed file's content at rev, empty when rev lacks it.
+func (r *Repo) FileAt(ctx context.Context, rev, path string) (string, error) {
+	if !r.CommittedAt(ctx, rev, path) {
+		return "", nil
+	}
+	return r.git(ctx, "show", rev+":"+path)
+}
+
 // Commits lists what landed since base, leaving out commits that touch only
 // the author's paths.
 func (r *Repo) Commits(ctx context.Context, base string) ([]Commit, error) {
