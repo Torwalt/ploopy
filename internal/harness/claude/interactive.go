@@ -25,6 +25,7 @@ const (
 	interactiveReadyMinimum   = 100 * time.Millisecond
 	interactiveReadyQuiet     = 400 * time.Millisecond
 	interactiveDrain          = 150 * time.Millisecond
+	interactiveExitGap        = 300 * time.Millisecond
 	interactiveExitGrace      = 2 * time.Second
 	interactiveKillGrace      = 2 * time.Second
 	interactiveTerminalTail   = 16 << 10
@@ -697,6 +698,8 @@ func (s *interactiveSession) readyForInput() bool {
 
 // requestExit drains the tail of the transcript, then asks Claude to leave. A
 // CLI that will not leave is escalated; a turn that already ended still counts.
+// Claude Code leaves on a second Ctrl-D, the first only showing "Press Ctrl-D
+// again to exit".
 func (s *interactiveSession) requestExit() {
 	s.exitOnce.Do(func() {
 		s.wg.Add(1)
@@ -706,6 +709,16 @@ func (s *interactiveSession) requestExit() {
 			case <-time.After(interactiveDrain):
 			case <-s.runCtx.Done():
 				return
+			}
+			if _, err := s.proc.Write([]byte{0x04}); err != nil {
+				return
+			}
+			select {
+			case <-s.exited:
+				return
+			case <-s.runCtx.Done():
+				return
+			case <-time.After(interactiveExitGap):
 			}
 			if _, err := s.proc.Write([]byte{0x04}); err != nil {
 				return

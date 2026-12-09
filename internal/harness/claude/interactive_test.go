@@ -1259,14 +1259,21 @@ func startEOTReader(r io.Reader) <-chan struct{} {
 	return got
 }
 
+// waitForEOT returns on the second Ctrl-D, as Claude Code leaves only when
+// "Press Ctrl-D again to exit" is answered.
 func waitForEOT(r io.Reader) {
 	var extra []byte
 	one := make([]byte, 1)
+	eots := 0
 	for {
 		n, err := r.Read(one)
 		if n == 1 {
 			if one[0] == 0x04 {
-				break
+				eots++
+				if eots == 2 {
+					break
+				}
+				continue
 			}
 			extra = append(extra, one[0])
 		}
