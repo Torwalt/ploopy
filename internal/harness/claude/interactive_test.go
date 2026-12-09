@@ -386,6 +386,20 @@ func TestStartupDialogStillSeesADialogOutsideThePrompt(t *testing.T) {
 	}
 }
 
+func TestStartupDialogIgnoresTheBanner(t *testing.T) {
+	banner := "▐▛███▜▌ClaudeCodev2.1.332\r\n▝▜█████▛▘Sonnet5.5withhigheffort·ClaudeMax\r\n"
+	if got := startupDialog(banner, "the work order"); got != "" {
+		t.Fatalf("the banner was treated as a dialog: %q", got)
+	}
+	refusal := "Error: Claude Code cannot be launched inside another Claude Code session.\r\nTo bypass this check, unset the CLAUDECODE environment variable.\r\n"
+	if got := startupDialog(refusal, "the work order"); got == "" {
+		t.Fatal("the nesting refusal was not seen")
+	}
+	if got := startupDialog("unset CLAUDECODE\r\n", "the work order"); got == "" {
+		t.Fatal("the variable's name was not seen")
+	}
+}
+
 func TestInteractiveFinalMessageFallbackGivesTheMarker(t *testing.T) {
 	dir, _ := fakeInteractiveClaude(t, "fallback")
 	outcome, _, err := runInteractive(t, interactiveSpec(dir))

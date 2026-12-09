@@ -477,7 +477,9 @@ var (
 	trustDialog = regexp.MustCompile(`(?i)(do you trust the (files|authors|folder)|workspace trust|trust this (folder|directory))`)
 	authDialog  = regexp.MustCompile(`(?i)(invalid api key|not logged in|please (log|sign) in|authentication (failed|required)|oauth (token|login)|api key.*(missing|invalid)|no api key)`)
 	// Claude Code refuses to start when it inherits another session's markers.
-	nestDialog  = regexp.MustCompile(`(?i)(nested (claude|session)|cannot be launched inside|already inside a claude|CLAUDECODE)`)
+	// The variable's name is matched only as written: its banner renders as
+	// "ClaudeCode" once the cursor moves stand in for the space.
+	nestDialog  = regexp.MustCompile(`(?i:nested (claude|session)|cannot be launched inside|already inside a claude)|\bCLAUDECODE\b`)
 	otherDialog = regexp.MustCompile(`(?mi)(do you want to|press enter to continue|\(y/n\)|\[y/n\]|❯\s*\d+\.|^\s*\d+\.\s+(yes|no)\b|enter to (confirm|select))`)
 )
 
