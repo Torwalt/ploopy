@@ -550,8 +550,9 @@ func landLogs(ctx context.Context, root, branch string) (string, error) {
 var defaultLander = defaultTriage
 
 // chooseLander settles who repairs a landing. Flags win; then the last
-// landing's choice, else the last triage's, else the default; and whatever no
-// flag gave is asked on one page.
+// landing's choice, else the last triage's, else the default. Only a landing
+// given no repair flag asks: one flag says the caller chose, and an agent
+// that lands never answers the page that waits for it.
 func chooseLander(ctx context.Context, cmd *cobra.Command, e *env, f *landFlags) (*land.Agent, error) {
 	t := defaultLander
 	path := lastLandPath(ctx, e.root)
@@ -582,9 +583,8 @@ func chooseLander(ctx context.Context, cmd *cobra.Command, e *env, f *landFlags)
 		t.Budget = f.budget
 	}
 
-	all := given["agent"] && given["model"] && given["effort"] && given["budget"]
 	transport := resolveTransportSetting(cmd, e)
-	if ui.Interactive() && !all {
+	if ui.Interactive() && !landerGiven(given) {
 		picked, err := ui.Pick("Who repairs a conflict or a failing check, if there is one?", "agent", []ui.Choice{
 			{Label: "like last time: " + t.Label(), Value: "keep"},
 			{Label: "change who repairs", Value: "change"},
@@ -617,6 +617,16 @@ func chooseLander(ctx context.Context, cmd *cobra.Command, e *env, f *landFlags)
 	}
 	saveAgentChoice(path, t)
 	return &land.Agent{Harness: h, Model: t.Model, Effort: t.Effort, Budget: t.Budget}, nil
+}
+
+// landerGiven reports whether any repair flag was passed.
+func landerGiven(given map[string]bool) bool {
+	for _, set := range given {
+		if set {
+			return true
+		}
+	}
+	return false
 }
 
 func lastLandPath(ctx context.Context, root string) string {

@@ -206,3 +206,24 @@ func TestDetachedLaunchReconstructsTheTransport(t *testing.T) {
 		}
 	}
 }
+
+func TestALandingGivenAnyRepairFlagDoesNotAsk(t *testing.T) {
+	for _, tc := range []struct {
+		args []string
+		want bool
+	}{
+		{nil, false},
+		{[]string{"--agent", "claude"}, true},
+		{[]string{"--agent", "claude", "--model", "opus", "--effort", "high"}, true},
+		{[]string{"--budget", "0"}, true},
+	} {
+		cmd, _ := landCommandFor(t, tc.args...)
+		given := map[string]bool{}
+		for _, name := range []string{"agent", "model", "effort", "budget"} {
+			given[name] = cmd.Flags().Changed(name)
+		}
+		if got := landerGiven(given); got != tc.want {
+			t.Fatalf("%v: a repair flag given is %v, want %v", tc.args, got, tc.want)
+		}
+	}
+}
